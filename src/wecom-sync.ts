@@ -67,6 +67,31 @@ export type WecomSyncSuccess = { ok: true; recordId: string | null; alreadySynce
 export type WecomSyncFailure = { ok: false; code: string; message: string; retryable: boolean };
 export type WecomSyncResult = WecomSyncSuccess | WecomSyncFailure;
 
+/**
+ * 给企微智能表格 AI 的建表提示词：
+ * 字段名与 WECOM_FIELD_DEFS 保持一致，建完表粘贴字段列表即可自动完成映射
+ */
+export const WECOM_SHEET_PROMPT = [
+  '请帮我创建一个用于「设计走查」的智能表格，表格名称叫「Inspect Lab 走查记录」，',
+  '并按下面的字段名和类型创建 13 个字段，字段名请完全照抄，不要加序号：',
+  '',
+  '1. 评论ID（文本）：评论唯一标识，用于去重和排查',
+  '2. 评论内容（文本）：走查问题的具体描述',
+  '3. 页面链接（链接）：问题所在页面地址',
+  '4. 页面标题（文本）：问题页面的标题',
+  '5. 站点（文本）：页面所属站点',
+  '6. 元素选择器（文本）：问题元素的选择器',
+  '7. DOM 路径（文本）：问题元素在页面中的路径',
+  '8. 元素文案（文本）：元素上的文字',
+  '9. 组件 / 源码（文本）：对应的组件名与源码位置',
+  '10. 评论时间（日期）：评论创建时间，写入毫秒时间戳',
+  '11. 截图（图片）：问题区域截图',
+  '12. 状态（单选）：选项为「待处理」「处理中」「已完成」，默认「待处理」',
+  '13. 上报人（文本）：填写上报人姓名',
+  '',
+  '不要创建公式、自动编号、创建时间等外部无法写入的字段类型。',
+].join('\n');
+
 export interface WecomReportContext {
   pageTitle?: string;
   viewport?: { width: number; height: number };
@@ -326,9 +351,13 @@ export function buildTestValues(config: WecomConfig, now = Date.now()): Record<s
   return values;
 }
 
-/** 字段名归一化：忽略大小写、空白和常见分隔符 */
+/** 字段名归一化：忽略大小写、空白、常见分隔符，并去掉「（文本）」类型后缀与行首序号 */
 function normalizeFieldTitle(raw: string): string {
-  return raw.replace(/[\s\u3000:：/\\\-_]/g, '').toLowerCase();
+  return raw
+    .replace(/[（(][^）)]*[）)]/g, '')
+    .replace(/^\s*\d+\s*[.、:：)）]\s*/, '')
+    .replace(/[\s\u3000:：/\\\-_]/g, '')
+    .toLowerCase();
 }
 
 /** 企微智能表格的 field_id：fldxxxx 或 6 位以上十六进制（如 f0e1ac） */

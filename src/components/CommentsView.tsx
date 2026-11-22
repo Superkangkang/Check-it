@@ -23,7 +23,7 @@ interface CommentsViewProps {
 export function CommentsView({
   comments, activeId, syncingIds, onLocate, onToggleResolve, onSync, onCopyAll, onPreview,
 }: CommentsViewProps) {
-  // 已解决 / 已归档的评论不再展示
+  // 已解决的评论不再展示（清除 = 已解决）
   const visible = comments.filter(isVisibleThread);
 
   return (

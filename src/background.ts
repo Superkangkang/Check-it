@@ -1,18 +1,8 @@
 // DeLab Service Worker
 
 import type { CommentThread } from './comment-store';
-import {
-  buildRecordValues,
-  buildTestValues,
-  checkConfigForSync,
-  normalizeConfig,
-  postRecords,
-  readConfig,
-  validateConfig,
-  type WecomConfig,
-  type WecomReportContext,
-  type WecomSyncResult,
-} from './wecom-sync';
+import { PROVIDERS, type SyncContext, type SyncResult, type SyncTarget } from './sync/providers';
+import { enabledTargets, readSyncState } from './sync/targets';
 
 // --- 视口尺寸模拟（chrome.debugger + CDP，等价于 DevTools 设备工具栏） ---
 
@@ -208,44 +198,78 @@ async function openWorkspaceForTab(tab: chrome.tabs.Tab, openSettings = false) {
   await openWorkspace(tabId, url, size.width, size.height, openSettings);
 }
 
-// --- 企微智能表格单向上报 ---
+// --- 同步目标单向上报 ---
 
-/** 评论上报：已上报过的直接返回，避免清空后重建产生重复行 */
-async function handleWecomSync(
-  thread: CommentThread,
-  context: WecomReportContext
-): Promise<WecomSyncResult> {
-  if (thread.reportedAt) {
-    return { ok: true, recordId: thread.remoteRecordId ?? null, alreadySynced: true };
-  }
-
-  const config = await readConfig();
-  const guard = checkConfigForSync(config);
-  if (guard) return guard;
-
-  const values = buildRecordValues(thread, context, config);
-  if (!values) {
-    return { ok: false, code: 'empty_comment', message: '评论内容为空，无法上报', retryable: false };
-  }
-  return postRecords(config, [values]);
+/** 选目标：优先调用方指定的，其次默认目标，再次第一个启用目标 */
+async function resolveTarget(targetId?: string) {
+  const state = await readSyncState();
+  const enabled = enabledTargets(state);
+  if (!enabled.length) return null;
+  const byId = targetId ? enabled.find(item => item.id === targetId) : undefined;
+  const target = byId
+    ?? enabled.find(item => item.id === state.defaultId)
+    ?? enabled[0];
+  return { target, defaultId: state.defaultId, provider: PROVIDERS[target.providerId] };
 }
 
-/** 配置页测试：优先用未保存的草稿配置 */
-async function handleWecomTest(draft?: WecomConfig): Promise<WecomSyncResult> {
-  const config = draft ? normalizeConfig(draft) : await readConfig();
-  if (!config.enabled) {
-    return { ok: false, code: 'config_disabled', message: '请先开启企微同步', retryable: false };
-  }
-  const validation = validateConfig(config);
-  if (!validation.ok) {
+/** 评论上报：目标上已成功过的直接返回，避免重复写行 */
+async function handleSyncComment(
+  thread: CommentThread,
+  targetId: string | undefined,
+  context: SyncContext
+): Promise<SyncResult> {
+  const resolved = await resolveTarget(targetId);
+  if (!resolved) {
     return {
       ok: false,
-      code: 'config_invalid',
-      message: Object.values(validation.errors)[0] ?? '配置不完整',
+      code: 'no_target',
+      message: '未启用任何同步目标，请先在设置里添加',
       retryable: false,
     };
   }
-  return postRecords(config, [buildTestValues(config)]);
+
+  const { target, defaultId, provider } = resolved;
+  const report = thread.reports?.[target.id]
+    ?? (target.id === defaultId && thread.reportedAt
+      ? { state: 'synced' as const, recordId: thread.remoteRecordId, at: thread.reportedAt }
+      : undefined);
+  if (report?.state === 'synced') {
+    return { ok: true, recordId: report.recordId ?? null, alreadySynced: true };
+  }
+
+  const errors = provider.validate(target);
+  if (Object.keys(errors).length) {
+    return {
+      ok: false,
+      code: 'config_invalid',
+      message: Object.values(errors)[0] ?? '目标配置不完整',
+      retryable: false,
+    };
+  }
+
+  const values = provider.buildValues(target, thread, context ?? {});
+  if (!values) {
+    return { ok: false, code: 'empty_comment', message: '评论内容为空，无法上报', retryable: false };
+  }
+  return provider.post(target, values);
+}
+
+/** 编辑页测试：直接用未保存的草稿目标 */
+async function handleTestTarget(draft?: SyncTarget): Promise<SyncResult> {
+  const provider = draft ? PROVIDERS[draft.providerId] : undefined;
+  if (!draft || !provider) {
+    return { ok: false, code: 'no_target', message: '目标配置无效', retryable: false };
+  }
+  const errors = provider.validate(draft);
+  if (Object.keys(errors).length) {
+    return {
+      ok: false,
+      code: 'config_invalid',
+      message: Object.values(errors)[0] ?? '配置不完整',
+      retryable: false,
+    };
+  }
+  return provider.post(draft, provider.buildTestValues(draft));
 }
 
 // 消息路由
@@ -258,7 +282,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
     }
     chrome.tabs
-      .captureVisibleTab(windowId, { format: 'jpeg', quality: 80 })
+      .captureVisibleTab(windowId, { format: 'jpeg', quality: 92 })
       .then(dataUrl => sendResponse({ dataUrl }))
       .catch(error => {
         console.warn('[Inspect Lab] captureVisibleTab 失败:', error);
@@ -274,8 +298,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
-  // 页内评论弹层里点「打开插件设置」：直接打开工作区并落到企微设置
-  if (message.type === 'OPEN_WECOM_SETTINGS') {
+  // 页内评论弹层里点「打开设置」：直接打开工作区并落到设置中心
+  if (message.type === 'OPEN_SETTINGS' || message.type === 'OPEN_WECOM_SETTINGS') {
     const tab = sender.tab;
     if (tab) void openWorkspaceForTab(tab, true).catch(() => {});
     else void chrome.runtime.openOptionsPage();
@@ -283,14 +307,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
-  if (message.type === 'WECOM_SYNC_COMMENT' || message.type === 'WECOM_TEST') {
+  if (message.type === 'SYNC_COMMENT' || message.type === 'SYNC_TEST_TARGET') {
     void (async () => {
       try {
-        const result = message.type === 'WECOM_TEST'
-          ? await handleWecomTest(message.config as WecomConfig | undefined)
-          : await handleWecomSync(
+        const result = message.type === 'SYNC_TEST_TARGET'
+          ? await handleTestTarget(message.target as SyncTarget | undefined)
+          : await handleSyncComment(
               message.thread as CommentThread,
-              (message.context ?? {}) as WecomReportContext
+              typeof message.targetId === 'string' ? message.targetId : undefined,
+              (message.context ?? {}) as SyncContext
             );
         sendResponse(result);
       } catch {
@@ -299,7 +324,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           code: 'internal',
           message: '扩展后台处理失败，请重试',
           retryable: true,
-        } satisfies WecomSyncResult);
+        } satisfies SyncResult);
       }
     })();
     return true;

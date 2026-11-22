@@ -3,8 +3,8 @@
 /** 元素外扩的上下文范围 */
 const PADDING = 80;
 /** 输出图片最大宽度，控制单条评论的存储体积 */
-const MAX_WIDTH = 360;
-const QUALITY = 0.72;
+const MAX_WIDTH = 720;
+const QUALITY = 0.9;
 
 /** 截图前需要临时隐藏的插件 UI（与截图区域重叠才隐藏，避免整屏闪烁） */
 const OVERLAY_SELECTORS = [
@@ -99,6 +99,8 @@ export async function captureElementSnapshot(target: Element, host: HTMLElement)
       bitmap.close?.();
       return null;
     }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, outW, outH);
     bitmap.close?.();
 

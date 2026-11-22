@@ -1,11 +1,11 @@
-// DeLab Options — 企微智能表格同步配置页（壳层；内容复用插件内的 WecomSettings）
+// DeLab Options — 设置中心整页形态（内容复用 SettingsCenter）
 
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ThemeManager, SANS } from './theme';
 import { injectFonts } from './fonts';
 import { SunIcon, MoonIcon } from './components/Icon';
-import { WecomSettings } from './components/WecomSettings';
+import { SettingsCenter } from './components/SettingsCenter';
 
 const themeManager = new ThemeManager();
 injectFonts();
@@ -96,7 +96,7 @@ function OptionsApp() {
       <header className="dl-ops-top">
         <img className="dl-ops-logo" src={chrome.runtime.getURL('icons/icon-128.png')} alt="" />
         <span className="dl-ops-name">Inspect Lab</span>
-        <span className="dl-ops-crumb">/ 企微同步设置</span>
+        <span className="dl-ops-crumb">/ 设置</span>
         <button
           type="button"
           className="dl-ops-theme"
@@ -108,7 +108,7 @@ function OptionsApp() {
       </header>
 
       <main className="dl-ops-main">
-        <WecomSettings />
+        <SettingsCenter variant="page" />
       </main>
     </div>
   );

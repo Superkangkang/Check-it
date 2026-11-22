@@ -13,7 +13,7 @@ import { StylePanel } from './StylePanel';
 import { CssPanel } from './CssPanel';
 import { CommentsView } from './CommentsView';
 import { InspectIcon } from './Icon';
-import { WecomSettings } from './WecomSettings';
+import { SettingsCenter } from './SettingsCenter';
 
 const DEFAULT_WIDTH = 360;
 const MIN_WIDTH = 280;
@@ -68,8 +68,6 @@ export function FloatingPanel({
   onLocateComment, onToggleResolveComment, onSyncComment, onCopyAllComments, onPreviewCommentImage,
   docked = false,
   showThemeToggle = true,
-  settingsOpen,
-  onSettingsOpenChange,
 }: {
   data: StylePayload | null;
   mode: 'empty' | 'content';
@@ -93,21 +91,12 @@ export function FloatingPanel({
   docked?: boolean;
   /** 底部工具条是否显示明暗切换；工作区把它移到顶栏时为 false */
   showThemeToggle?: boolean;
-  /** 外部控制是否展示企微同步设置；不传则由面板内部管理 */
-  settingsOpen?: boolean;
-  onSettingsOpenChange?: (open: boolean) => void;
 }) {
   const [pos, setPos] = useState<PanelPosition>(defaultPosition);
   const [showAll, setShowAll] = useState(false);
   const [panelView, setPanelView] = useState<PanelView>(initialPanelView);
   const [colorFormat, setColorFormat] = useState<ColorFormat>('hex');
-  const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
-
-  const settingsVisible = settingsOpen ?? localSettingsOpen;
-  const setSettingsVisible = useCallback((open: boolean) => {
-    setLocalSettingsOpen(open);
-    onSettingsOpenChange?.(open);
-  }, [onSettingsOpenChange]);
+  const [settingsVisible, setSettingsVisible] = useState(false);
 
   const dragRef = useRef({ active: false, startX: 0, startY: 0, startLeft: 0, startBottom: 0 });
   const resizeRef = useRef({ active: false, startX: 0, startW: 0 });
@@ -207,15 +196,13 @@ export function FloatingPanel({
           <Header
             onClose={onClose}
             onDragStart={onDragStart}
-            modifiedCount={!settingsVisible && view === 'style' ? data?.modifiedCount ?? 0 : 0}
-            onResetAll={!settingsVisible && view === 'style' ? onResetAll : undefined}
+            modifiedCount={view === 'style' ? data?.modifiedCount ?? 0 : 0}
+            onResetAll={view === 'style' ? onResetAll : undefined}
             onConfigureWecom={() => setSettingsVisible(true)}
           />
         )}
 
-        {settingsVisible ? (
-          <WecomSettings compact onBack={() => setSettingsVisible(false)} />
-        ) : view === 'comments' ? (
+        {view === 'comments' ? (
           <CommentsView
             comments={comments}
             activeId={activeCommentId}
@@ -278,7 +265,7 @@ export function FloatingPanel({
           </div>
         )}
 
-        {docked && !settingsVisible && (
+        {docked && (
           <PanelFooter
             showAll={showAll}
             onShowAllChange={setShowAll}
@@ -307,6 +294,10 @@ export function FloatingPanel({
               <path d="M36 40L40 36" stroke="var(--delab-text-secondary, #aaa)" strokeWidth="3.6" strokeLinecap="round" />
             </svg>
           </div>
+        )}
+
+        {settingsVisible && (
+          <SettingsCenter open onClose={() => setSettingsVisible(false)} />
         )}
       </div>
     </ThemeProvider>

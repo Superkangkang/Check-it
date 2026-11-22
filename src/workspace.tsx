@@ -10,6 +10,7 @@ import { isValidValue } from './style-writer';
 import { injectFonts } from './fonts';
 import { SunIcon, MoonIcon } from './components/Icon';
 import { SettingsMenu } from './components/SettingsMenu';
+import { SettingsCenter } from './components/SettingsCenter';
 import type { DomNode } from './panel-bridge';
 
 const themeManager = new ThemeManager();
@@ -1332,13 +1333,11 @@ function WorkspaceApp() {
           flexDirection: 'column',
           background: 'var(--delab-bg, #f5f5f6)',
         }}>
-          {settingsOpen || (connected && mode !== 'browse') ? (
+          {connected && mode !== 'browse' ? (
             <FloatingPanel
               docked
               visible
               showThemeToggle={false}
-              settingsOpen={settingsOpen}
-              onSettingsOpenChange={setSettingsOpen}
               data={panel.data}
               mode={panel.mode}
               view={panel.view}
@@ -1391,6 +1390,8 @@ function WorkspaceApp() {
           )}
         </aside>
       </div>
+
+      <SettingsCenter open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       {preview && (
         <div

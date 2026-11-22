@@ -1,6 +1,7 @@
 // DeLab Comment Store — 评论持久化与 AI 交接文本
 
 import { ElementIdentity } from './element-identity';
+import type { SyncReport } from './sync/providers/types';
 
 export interface CommentThread {
   id: string;
@@ -25,12 +26,8 @@ export interface CommentThread {
   lastReportError?: { code: string; message: string; at: number };
   /** 已尝试次数 */
   reportAttempts?: number;
-
-  // --- v0.6 归档（「清除」不真删） ---
-  /** 已清除：气泡与列表都不再展示，上报记录保留 */
-  archived?: boolean;
-  /** 清除时间 */
-  archivedAt?: number;
+  /** 按同步目标记录的上报结果（键为目标 id） */
+  reports?: Record<string, SyncReport>;
 }
 
 type CommentMap = Record<string, CommentThread[]>;
@@ -38,12 +35,12 @@ type CommentMap = Record<string, CommentThread[]>;
 export type CommentPatch = Partial<Pick<CommentThread,
   | 'resolved' | 'body'
   | 'reportState' | 'reportedAt' | 'remoteRecordId' | 'lastReportError' | 'reportAttempts'
-  | 'archived' | 'archivedAt'
+  | 'reports'
 >>;
 
-/** 未解决且未归档的评论才展示 */
+/** 未解决的评论才展示（「清除」等同于标记已解决） */
 export function isVisibleThread(thread: CommentThread): boolean {
-  return !thread.resolved && !thread.archived;
+  return !thread.resolved;
 }
 
 
@@ -104,24 +101,13 @@ export async function patchThread(
   return list;
 }
 
-/** 清除评论 = 归档：只打标记，不删数据，上报记录保留 */
-export async function archiveThread(page: string, id: string): Promise<CommentThread[]> {
-  const map = await readAll();
-  const list = (map[page] || []).map(item => (
-    item.id === id ? { ...item, archived: true, archivedAt: Date.now() } : item
-  ));
-  map[page] = list;
-  await writeAll(map);
-  return list;
-}
-
 function formatTime(ts: number): string {
   const d = new Date(ts);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** 生成给 AI 的 Markdown：只导出未解决且未归档的评论，包含完整元素定位 */
+/** 生成给 AI 的 Markdown：只导出未解决的评论，包含完整元素定位 */
 export function toMarkdown(threads: CommentThread[], pageUrl: string): string {
   const list = threads.filter(isVisibleThread);
 

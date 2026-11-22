@@ -8,6 +8,7 @@ module.exports = {
     preview: './src/preview.tsx',
     workspace: './src/workspace.tsx',
     options: './src/options.tsx',
+    'settings-demo': './src/settings-demo.tsx',
   },
   output: {
     path: path.resolve(__dirname, 'dist'),
@@ -39,6 +40,7 @@ module.exports = {
         { from: 'dev/preview.html', to: 'preview.html' },
         { from: 'dev/workspace.html', to: 'workspace.html' },
         { from: 'dev/options.html', to: 'options.html' },
+        { from: 'dev/settings-demo.html', to: 'settings-demo.html' },
       ],
     }),
   ],

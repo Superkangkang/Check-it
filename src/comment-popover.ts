@@ -1,15 +1,14 @@
 // DeLab Comment Popover — 页面内评论弹层（输入 / 查看）
 
 import { CommentThread } from './comment-store';
+import type { SyncTarget } from './sync/providers';
 import { SANS, MONO } from './theme';
 
 export interface PopoverActions {
   onSubmit: (body: string) => void;
   onToggleResolve: (thread: CommentThread) => void;
-  /** 同步这条评论到企微智能表格 */
-  onSync: (thread: CommentThread) => void;
-  /** 清除评论 = 归档：只隐藏，不删除 */
-  onArchive: (thread: CommentThread) => void;
+  /** 同步这条评论到指定目标（不传则默认目标） */
+  onSync: (thread: CommentThread, targetId?: string) => void;
   /** 未配置时打开插件内的企微同步设置 */
   onOpenSettings: () => void;
   /** 复制全部未解决评论给 AI */
@@ -30,7 +29,7 @@ const icon = (paths: string) =>
 const ICON_COPY = icon('<path d="M21.9381 17.9258H37.9876C40.2036 17.9258 42 19.7222 42 21.9382V37.9877C42 40.2037 40.2036 42.0001 37.9876 42.0001H21.9381C19.7221 42.0001 17.9257 40.2037 17.9257 37.9877V21.9382C17.9257 19.7222 19.7221 17.9258 21.9381 17.9258Z"/><path d="M12.0186 32.0805H10.0124C8.94823 32.0805 7.92767 31.6578 7.1752 30.9053C6.42273 30.1528 6 29.1323 6 28.0681V10.0124C6 8.94823 6.42273 7.92767 7.1752 7.1752C7.92767 6.42273 8.94823 6 10.0124 6H28.0681C29.1323 6 30.1528 6.42273 30.9053 7.1752C31.6578 7.92767 32.0805 8.94823 32.0805 10.0124V12.0186"/>');
 const ICON_RESOLVE = icon('<path d="M42 24C42 33.9411 33.9411 42 24 42C14.0589 42 6 33.9411 6 24C6 14.0589 14.0589 6 24 6C33.9411 6 42 14.0589 42 24Z"/><path d="M17 24L22 29L31 20"/>');
 const ICON_CLOSE = icon('<path d="M38 10L10 38"/><path d="M10 10L38 38"/>');
-const ICON_ARCHIVE = icon('<path d="M8 12H40"/><path d="M18 12V7H30V12"/><path d="M12 12L14 42H34L36 12"/><path d="M20 20V34"/><path d="M28 20V34"/>');
+const ICON_SYNC = icon('<path d="M14 34C9.6 34 6 30.4 6 26c0-4 3-7.4 6.9-7.9C14.4 13.9 18.7 11 23.6 11c5.2 0 9.7 3.2 11.3 7.8 4.3.2 7.7 3.7 7.7 8.1 0 4.4-3.6 8-8 8"/><path d="M24 42V24"/><path d="m18 30 6-6 6 6"/>');
 
 function formatTime(ts: number): string {
   const d = new Date(ts);
@@ -48,6 +47,15 @@ export class CommentPopover {
   private target: Element | null = null;
   private opened = false;
   private frame = 0;
+  /** 当前启用的同步目标（由 content script 注入） */
+  private syncTargets: SyncTarget[] = [];
+  private defaultTargetId: string | null = null;
+
+  /** 目标配置变化时更新弹层里的同步菜单 */
+  setSyncTargets(targets: SyncTarget[], defaultId: string | null) {
+    this.syncTargets = targets;
+    this.defaultTargetId = defaultId;
+  }
 
   constructor(root: ShadowRoot, actions: PopoverActions) {
     this.actions = actions;
@@ -176,7 +184,7 @@ export class CommentPopover {
       this.iconButton(ICON_COPY, '复制给 AI', () => this.actions.onCopyAll()),
       // 已解决评论在气泡与列表中均不可达（等同删除），这里只会是「标记解决」
       this.iconButton(ICON_RESOLVE, '标记解决', () => this.actions.onToggleResolve(thread)),
-      this.iconButton(ICON_ARCHIVE, '清除评论（归档，不删除）', () => this.actions.onArchive(thread)),
+      this.syncButton(thread, syncing),
       this.iconButton(ICON_CLOSE, '关闭', () => this.dismiss())
     );
 
@@ -209,149 +217,7 @@ export class CommentPopover {
       this.body.append(shot);
     }
 
-    this.body.append(this.buildSyncSection(thread, syncing));
-
     this.show();
-  }
-
-  /** 弹层底部的企微同步区：未同步 / 同步中 / 已同步 / 失败重试 */
-  private buildSyncSection(thread: CommentThread, syncing: boolean): HTMLElement {
-    const box = document.createElement('div');
-    box.style.cssText = `
-      margin-top: 10px;
-      padding-top: 8px;
-      border-top: 1px solid var(--delab-border, rgba(0, 0, 0, 0.08));
-    `;
-
-    const synced = Boolean(thread.reportedAt);
-    const failed = !synced && thread.reportState === 'failed';
-    const pending = syncing && !synced;
-
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.disabled = pending || synced;
-
-    const base = `
-      display: block;
-      width: 100%;
-      height: 28px;
-      padding: 0 10px;
-      border-radius: 7px;
-      font-family: ${SANS};
-      font-size: 11px;
-      font-weight: 600;
-      line-height: 26px;
-      cursor: pointer;
-      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
-    `;
-
-    if (synced) {
-      button.textContent = '已同步到企微';
-      button.style.cssText = `${base}
-        border: 1px solid var(--delab-accent-soft, rgba(14, 182, 104, 0.24));
-        background: var(--delab-accent-soft, rgba(14, 182, 104, 0.14));
-        color: var(--delab-accent, #0eb668);
-        cursor: default;
-      `;
-    } else if (pending) {
-      button.textContent = '同步中…';
-      button.style.cssText = `${base}
-        border: 1px solid var(--delab-border, rgba(0, 0, 0, 0.08));
-        background: var(--delab-field-bg, #ffffff);
-        color: var(--delab-text-tertiary, #8a8a90);
-        cursor: default;
-        opacity: 0.7;
-      `;
-    } else if (failed) {
-      button.textContent = '重试同步';
-      button.style.cssText = `${base}
-        border: 1px solid rgba(229, 72, 77, 0.36);
-        background: transparent;
-        color: var(--delab-danger, #e5484d);
-      `;
-    } else {
-      button.textContent = '同步到企微';
-      button.style.cssText = `${base}
-        border: 1px solid var(--delab-accent, #0eb668);
-        background: var(--delab-accent-soft, rgba(14, 182, 104, 0.14));
-        color: var(--delab-accent, #0eb668);
-      `;
-    }
-
-    if (!pending && !synced) {
-      button.addEventListener('click', event => {
-        event.preventDefault();
-        event.stopPropagation();
-        this.actions.onSync(thread);
-      });
-    }
-
-    box.append(button);
-
-    const note = document.createElement('div');
-    note.style.cssText = `
-      margin-top: 5px;
-      font-family: ${MONO};
-      font-size: 9px;
-      line-height: 1.5;
-      color: var(--delab-text-tertiary, #8a8a90);
-      word-break: break-all;
-    `;
-    const extras: HTMLElement[] = [];
-
-    if (synced) {
-      const when = thread.reportedAt ? formatTime(thread.reportedAt) : '';
-      note.textContent = thread.remoteRecordId
-        ? `已同步 ${when} · ${thread.remoteRecordId}`
-        : `已同步 ${when}`;
-      note.title = note.textContent;
-    } else if (failed && thread.lastReportError) {
-      note.textContent = thread.lastReportError.message;
-      note.style.color = 'var(--delab-danger, #e5484d)';
-      if (thread.reportAttempts) {
-        note.textContent += `（已尝试 ${thread.reportAttempts} 次）`;
-      }
-      if (thread.lastReportError.code === 'timeout' || thread.lastReportError.code === 'network') {
-        const warn = document.createElement('div');
-        warn.textContent = '上次可能已写入，重试前请先在表格确认';
-        warn.style.cssText = 'margin-top:3px;color:var(--delab-text-tertiary,#8a8a90);';
-        extras.push(warn);
-      }
-      if ((thread.reportAttempts ?? 0) >= 3) {
-        const warn = document.createElement('div');
-        warn.textContent = '已连续失败 3 次，建议先检查配置或网络';
-        warn.style.cssText = 'margin-top:3px;color:var(--delab-text-tertiary,#8a8a90);';
-        extras.push(warn);
-      }
-      if (/^config_/.test(thread.lastReportError.code)) {
-        const link = document.createElement('button');
-        link.type = 'button';
-        link.textContent = '打开插件设置';
-        link.style.cssText = `
-          appearance: none;
-          margin-top: 5px;
-          padding: 0;
-          border: none;
-          background: transparent;
-          color: var(--delab-accent, #0eb668);
-          font-family: ${SANS};
-          font-size: 10px;
-          cursor: pointer;
-          text-decoration: underline;
-        `;
-        link.addEventListener('click', event => {
-          event.preventDefault();
-          event.stopPropagation();
-          this.actions.onOpenSettings();
-        });
-        extras.push(link);
-      }
-    } else {
-      note.textContent = '单向上报，不读取表格';
-    }
-
-    box.append(note, ...extras);
-    return box;
   }
 
   isOpen(): boolean {
@@ -429,6 +295,147 @@ export class CommentPopover {
     if (onButton) return;
     this.dismiss();
   };
+
+  /** 右上角同步图标：默认目标的状态；多目标时点开先选目标 */
+  private syncButton(thread: CommentThread, syncing: boolean): HTMLButtonElement {
+    const effective = this.syncTargets.find(target => target.id === this.defaultTargetId)
+      ?? this.syncTargets[0]
+      ?? null;
+    const report = effective
+      ? thread.reports?.[effective.id]
+        ?? (effective.id === this.defaultTargetId && thread.reportedAt
+          ? {
+              state: 'synced' as const,
+              recordId: thread.remoteRecordId,
+              at: thread.reportedAt,
+              error: thread.reportState === 'failed' && thread.lastReportError
+                ? thread.lastReportError
+                : undefined,
+            }
+          : undefined)
+      : undefined;
+
+    const synced = report?.state === 'synced';
+    const failed = !synced && report?.state === 'failed';
+    const configError = failed && /^config_/.test(report?.error?.code ?? '');
+    const pending = syncing && !synced;
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.innerHTML = ICON_SYNC;
+    button.disabled = pending || synced;
+
+    const targetHint = effective ? `「${effective.name}」` : '';
+    const label = synced
+      ? `已同步到${targetHint || '同步目标'}${report?.at ? ` · ${formatTime(report.at)}` : ''}`
+        + (report?.recordId ? ` · ${report.recordId}` : '')
+      : pending
+        ? `同步中…${targetHint}`
+        : failed
+          ? `${targetHint || ''}同步失败：${report?.error?.message ?? '未知错误'}`
+            + `（点击${configError ? '打开设置' : '重试'}）`
+          : effective
+            ? (this.syncTargets.length > 1
+                ? `同步到${targetHint}（点击选择目标）`
+                : `同步到${targetHint}`)
+            : '同步到同步目标';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+
+    const color = synced
+      ? 'var(--delab-accent, #0eb668)'
+      : failed
+        ? 'var(--delab-danger, #e5484d)'
+        : 'var(--delab-text-tertiary, #8a8a90)';
+
+    button.style.cssText = `
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border: none;
+      border-radius: 5px;
+      background: transparent;
+      color: ${color};
+      opacity: ${pending ? '0.55' : '1'};
+      cursor: ${pending || synced ? 'default' : 'pointer'};
+      transition: color 0.12s ease, background 0.12s ease;
+    `;
+
+    if (!pending && !synced) {
+      button.addEventListener('mouseenter', () => {
+        button.style.background = 'var(--delab-row-hover, rgba(0, 0, 0, 0.045))';
+      });
+      button.addEventListener('mouseleave', () => {
+        button.style.background = 'transparent';
+      });
+      button.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (configError) this.actions.onOpenSettings();
+        else if (this.syncTargets.length > 1) this.showTargetChooser(thread);
+        else this.actions.onSync(thread, effective?.id);
+      });
+    }
+
+    return button;
+  }
+
+  /** 多目标时在弹层里选择本次发送到哪份表格 */
+  private showTargetChooser(thread: CommentThread) {
+    this.body.querySelector('[data-sync-chooser]')?.remove();
+
+    const box = document.createElement('div');
+    box.setAttribute('data-sync-chooser', '');
+    box.style.cssText = `
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--delab-border, rgba(0, 0, 0, 0.08));
+      font-family: ${SANS};
+    `;
+
+    const label = document.createElement('span');
+    label.textContent = '发送到';
+    label.style.cssText = 'font-size: 10px; color: var(--delab-text-tertiary, #8a8a90);';
+    box.append(label);
+
+    this.syncTargets.forEach(target => {
+      const isDefault = target.id === this.defaultTargetId;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = isDefault ? `${target.name}（默认）` : target.name;
+      button.style.cssText = `
+        appearance: none;
+        max-width: 150px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--delab-border, rgba(0, 0, 0, 0.08));
+        background: ${isDefault ? 'var(--delab-accent-soft, rgba(14,182,104,0.14))' : 'transparent'};
+        color: ${isDefault ? 'var(--delab-accent, #0eb668)' : 'var(--delab-text-secondary, #57575e)'};
+        font-family: ${SANS};
+        font-size: 10px;
+        cursor: pointer;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      `;
+      button.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        box.remove();
+        this.actions.onSync(thread, target.id);
+      });
+      box.append(button);
+    });
+
+    this.body.append(box);
+  }
 
   /** 头部右上角的图标操作按钮 */
   private iconButton(svg: string, label: string, onClick: () => void): HTMLButtonElement {

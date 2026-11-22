@@ -18,7 +18,6 @@ import { Lightbox } from './lightbox';
 import { DelabMode, ModeSwitcher } from './mode-switcher';
 import {
   CommentThread,
-  archiveThread,
   createThread,
   isVisibleThread,
   loadComments,
@@ -27,7 +26,9 @@ import {
   saveThread,
   toMarkdown,
 } from './comment-store';
-import type { WecomSyncResult } from './wecom-sync';
+import type { CommentPatch } from './comment-store';
+import { enabledTargets, effectiveDefault, readSyncState, SYNC_STATE_KEY, type SyncState } from './sync/targets';
+import type { SyncResult } from './sync/providers';
 import { ElementIdentity, describeElement } from './element-identity';
 import { captureElementSnapshot } from './snapshot';
 import { ThemeManager } from './theme';
@@ -83,6 +84,8 @@ class DelabApp {
   private comments: CommentThread[] = [];
   /** 正在上报的评论 id（仅内存态，不落库） */
   private syncingIds = new Set<string>();
+  /** 同步目标与默认目标（存储变化时刷新） */
+  private syncState: SyncState | null = null;
   /** 正在写评论的目标元素 */
   private composing: { target: Element; identity: ElementIdentity } | null = null;
   private activeCommentId: string | null = null;
@@ -110,9 +113,8 @@ class DelabApp {
     this.popover = new CommentPopover(root, {
       onSubmit: body => { void this.submitComment(body); },
       onToggleResolve: thread => { void this.toggleResolve(thread); },
-      onSync: thread => { void this.syncComment(thread.id); },
-      onArchive: thread => { void this.archiveComment(thread); },
-      onOpenSettings: () => { void chrome.runtime.sendMessage({ type: 'OPEN_WECOM_SETTINGS' }).catch(() => {}); },
+      onSync: (thread, targetId) => { void this.syncComment(thread.id, targetId); },
+      onOpenSettings: () => { void chrome.runtime.sendMessage({ type: 'OPEN_SETTINGS' }).catch(() => {}); },
       onCopyAll: () => { void this.handleCopyAll(); },
       onPreviewImage: dataUrl => this.lightbox.show(dataUrl),
       onDismiss: () => this.restoreCommentButton(),
@@ -146,7 +148,7 @@ class DelabApp {
         const thread = this.comments.find(item => item.id === id);
         if (thread) void this.toggleResolve(thread);
       },
-      onSyncComment: id => { void this.syncComment(id); },
+      onSyncComment: (id, targetId) => { void this.syncComment(id, targetId); },
       onSelectDom: path => this.selectDomPath(path),
       onHoverDom: path => this.hoverDomPath(path),
       onRefreshDom: () => this.sendDomTree(),
@@ -157,7 +159,27 @@ class DelabApp {
 
     window.addEventListener('blur', this.handleWindowBlur);
     injectFonts();
+    chrome.storage.onChanged.addListener(this.handleSyncStorageChange);
+    void this.loadSyncTargets();
     if (!this.embedded) this.init();
+  }
+
+  /** 同步目标变更（设置中心保存后）即刷新弹层里的目标菜单 */
+  private handleSyncStorageChange = (
+    changes: Record<string, chrome.storage.StorageChange>,
+    area: string
+  ) => {
+    if (area !== 'local' || !changes[SYNC_STATE_KEY]) return;
+    void this.loadSyncTargets();
+  };
+
+  private async loadSyncTargets() {
+    this.syncState = await readSyncState().catch(() => null);
+    this.popover.setSyncTargets(
+      enabledTargets(this.syncState),
+      effectiveDefault(this.syncState)?.id ?? null
+    );
+    this.refreshCommentsUI();
   }
 
   private init() {
@@ -514,7 +536,7 @@ class DelabApp {
       return;
     }
 
-    // 已解决 / 已归档的评论视为处理完毕：气泡与面板列表一起收起，编号仍按原始顺序
+    // 已解决的评论视为处理完毕：气泡与面板列表一起收起，编号仍按原始顺序
     this.pins.render(
       this.comments
         .map((thread, index) => ({ thread, index: index + 1 }))
@@ -599,12 +621,30 @@ class DelabApp {
     }
   }
 
-  /** 同步一条评论到企微智能表格；只发从未成功上报过的评论 */
-  private async syncComment(id: string) {
+  /** 同步一条评论到指定目标（不传则默认目标）；只发该目标上从未成功过的评论 */
+  private async syncComment(id: string, targetId?: string) {
     const thread = this.comments.find(item => item.id === id);
-    if (!thread || thread.archived) return;
-    if (thread.reportedAt) {
-      this.showToast('这条评论已同步过，无需重复上报');
+    if (!thread) return;
+
+    const state = this.syncState ?? await readSyncState().catch(() => null);
+    const enabled = enabledTargets(state);
+    if (!enabled.length) {
+      this.showToast('未启用任何同步目标，请先在设置里添加');
+      return;
+    }
+    const fallback = effectiveDefault(state);
+    const target = (targetId && enabled.find(item => item.id === targetId))
+      ?? fallback
+      ?? enabled[0];
+    if (!target) return;
+
+    const isDefault = target.id === fallback?.id;
+    const existing = thread.reports?.[target.id]
+      ?? (isDefault && thread.reportedAt
+        ? { state: 'synced' as const, recordId: thread.remoteRecordId, at: thread.reportedAt, attempts: thread.reportAttempts ?? 0 }
+        : undefined);
+    if (existing?.state === 'synced') {
+      this.showToast(`已同步到「${target.name}」，无需重复上报`);
       return;
     }
     if (this.syncingIds.has(id)) return;
@@ -613,16 +653,17 @@ class DelabApp {
     this.refreshCommentsUI();
     this.rerenderOpenThread(id);
 
-    let result: WecomSyncResult;
+    let result: SyncResult;
     try {
       const response = await chrome.runtime.sendMessage({
-        type: 'WECOM_SYNC_COMMENT',
+        type: 'SYNC_COMMENT',
         thread,
+        targetId: target.id,
         context: {
           pageTitle: document.title,
           viewport: { width: window.innerWidth, height: window.innerHeight },
         },
-      }) as WecomSyncResult | undefined;
+      }) as SyncResult | undefined;
 
       result = response ?? {
         ok: false,
@@ -639,22 +680,47 @@ class DelabApp {
       };
     }
 
-    const attempts = (thread.reportAttempts ?? 0) + 1;
+    const attempts = (existing?.attempts ?? 0) + 1;
+    const now = Date.now();
+    const prevReports = thread.reports ?? {};
+    const patch: CommentPatch = {};
+
     if (result.ok) {
-      this.comments = await patchThread(pageKey(), id, {
-        reportState: 'synced',
-        reportedAt: Date.now(),
-        remoteRecordId: result.recordId ?? undefined,
-        lastReportError: undefined,
-        reportAttempts: attempts,
-      });
-      this.showToast(result.alreadySynced ? '这条评论已同步过' : '已同步到企微智能表格');
+      patch.reports = {
+        ...prevReports,
+        [target.id]: {
+          state: 'synced',
+          recordId: result.recordId ?? undefined,
+          at: now,
+          attempts,
+        },
+      };
+      // 默认目标的旧字段同步维护，供评论列表里的同步状态直接使用
+      if (isDefault) {
+        patch.reportState = 'synced';
+        patch.reportedAt = now;
+        patch.remoteRecordId = result.recordId ?? undefined;
+        patch.lastReportError = undefined;
+        patch.reportAttempts = attempts;
+      }
+      this.comments = await patchThread(pageKey(), id, patch);
+      this.showToast(result.alreadySynced ? `「${target.name}」已同步过` : `已同步到「${target.name}」`);
     } else {
-      this.comments = await patchThread(pageKey(), id, {
-        reportState: 'failed',
-        lastReportError: { code: result.code, message: result.message, at: Date.now() },
-        reportAttempts: attempts,
-      });
+      patch.reports = {
+        ...prevReports,
+        [target.id]: {
+          state: 'failed',
+          at: now,
+          error: { code: result.code, message: result.message, at: now },
+          attempts,
+        },
+      };
+      if (isDefault) {
+        patch.reportState = 'failed';
+        patch.lastReportError = { code: result.code, message: result.message, at: now };
+        patch.reportAttempts = attempts;
+      }
+      this.comments = await patchThread(pageKey(), id, patch);
       this.showToast(`同步失败：${result.message}`);
     }
 
@@ -672,18 +738,6 @@ class DelabApp {
     const target = this.pins.getTarget(id);
     if (!target) return;
     this.popover.openThread(target, thread, index + 1, this.syncingIds.has(id));
-  }
-
-  /** 清除评论 = 归档：不真删，隐藏气泡与列表，保留上报记录 */
-  private async archiveComment(thread: CommentThread) {
-    if (!window.confirm('清除后该评论将从气泡与列表隐藏，上报记录仍保留。确定清除？')) return;
-    this.comments = await archiveThread(pageKey(), thread.id);
-    this.activeCommentId = null;
-    this.selectionFinder.hide();
-    this.commentButton.hide();
-    this.popover.close();
-    this.refreshCommentsUI();
-    this.showToast('评论已清除（已归档，上报记录保留）');
   }
 
   private restoreCommentButton() {

@@ -13,8 +13,8 @@ export interface PanelBridgeCallbacks {
   /** 评论列表定位到元素 */
   onLocateComment: (id: string) => void;
   onToggleResolveComment: (id: string) => void;
-  /** 同步单条评论到企微智能表格 */
-  onSyncComment: (id: string) => void;
+  /** 同步单条评论到同步目标（不传 targetId 则默认目标） */
+  onSyncComment: (id: string, targetId?: string) => void;
   /** DOM 树：选中 / 悬浮 / 刷新 */
   onSelectDom: (path: number[]) => void;
   onHoverDom: (path: number[] | null) => void;
@@ -186,7 +186,10 @@ export class PanelBridge {
         sendResponse({ ok: true });
         return;
       case 'syncComment':
-        this.callbacks.onSyncComment(String(message.id ?? ''));
+        this.callbacks.onSyncComment(
+          String(message.id ?? ''),
+          typeof message.targetId === 'string' ? message.targetId : undefined
+        );
         sendResponse({ ok: true });
         return;
       case 'selectDom':
