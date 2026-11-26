@@ -13,8 +13,12 @@ export interface PanelBridgeCallbacks {
   /** 评论列表定位到元素 */
   onLocateComment: (id: string) => void;
   onToggleResolveComment: (id: string) => void;
+  /** 改写一条评论的正文 */
+  onEditComment: (id: string, body: string) => void;
   /** 同步单条评论到同步目标（不传 targetId 则默认目标） */
   onSyncComment: (id: string, targetId?: string) => void;
+  /** 把还没同步的评论一次性上报 */
+  onSyncAllComments: () => void;
   /** DOM 树：选中 / 悬浮 / 刷新 */
   onSelectDom: (path: number[]) => void;
   onHoverDom: (path: number[] | null) => void;
@@ -48,6 +52,8 @@ export class PanelBridge {
   private activeCommentId: string | null = null;
   /** 正在上报的评论 id，仅内存态 */
   private syncingIds: string[] = [];
+  /** 正在执行「同步全部」 */
+  private syncingAll = false;
   /** 上次已发送的评论引用，避免每次改样式都重复传截图 */
   private sentComments: CommentThread[] | null = null;
   private sentActiveId: string | null = null;
@@ -94,10 +100,16 @@ export class PanelBridge {
   }
 
   /** 评论增删改后刷新列表，不改变当前视图 */
-  setComments(comments: CommentThread[], activeId: string | null = null, syncingIds: string[] = []) {
+  setComments(
+    comments: CommentThread[],
+    activeId: string | null = null,
+    syncingIds: string[] = [],
+    syncingAll = false
+  ) {
     this.comments = comments;
     this.activeCommentId = activeId;
     this.syncingIds = syncingIds;
+    this.syncingAll = syncingAll;
     this.pushComments();
   }
 
@@ -129,7 +141,7 @@ export class PanelBridge {
   }
 
   private pushComments(force = false) {
-    const syncingKey = this.syncingIds.join(',');
+    const syncingKey = this.syncingIds.join(',') + (this.syncingAll ? '|all' : '');
     if (
       !force
       && this.comments === this.sentComments
@@ -145,6 +157,7 @@ export class PanelBridge {
       comments: this.comments,
       activeCommentId: this.activeCommentId,
       syncingIds: this.syncingIds,
+      syncingAll: this.syncingAll,
     }).catch(() => {});
   }
 
@@ -185,11 +198,22 @@ export class PanelBridge {
         this.callbacks.onToggleResolveComment(String(message.id ?? ''));
         sendResponse({ ok: true });
         return;
+      case 'editComment':
+        this.callbacks.onEditComment(
+          String(message.id ?? ''),
+          String(message.body ?? '')
+        );
+        sendResponse({ ok: true });
+        return;
       case 'syncComment':
         this.callbacks.onSyncComment(
           String(message.id ?? ''),
           typeof message.targetId === 'string' ? message.targetId : undefined
         );
+        sendResponse({ ok: true });
+        return;
+      case 'syncAllComments':
+        this.callbacks.onSyncAllComments();
         sendResponse({ ok: true });
         return;
       case 'selectDom':

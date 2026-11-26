@@ -7,6 +7,7 @@ import {
 import { PropertyField, FieldSpec } from './PropertyField';
 import { FLEX_DETAIL_KEYS } from './StylePanel';
 import { ResetIcon } from './Icon';
+import { useI18n, groupLabel } from '../i18n';
 
 interface CssPanelProps {
   groups: StyleGroup[];
@@ -44,7 +45,7 @@ export function CssPanel({ groups, showAll, colorFormat, onCommit, onReset }: Cs
             fontSize: 11, fontWeight: 600, letterSpacing: '-0.01em',
             color: 'var(--delab-text, #141416)',
           }}>
-            {group.name}
+            {groupLabel(group.name)}
           </div>
           {group.props.map(property => (
             <CssRow
@@ -68,6 +69,7 @@ function CssRow({ property, colorFormat, onCommit, onReset }: {
   onCommit: (prop: string, value: string) => boolean;
   onReset: (prop: string) => void;
 }) {
+  const { t } = useI18n();
   const [hover, setHover] = useState(false);
 
   const specs: FieldSpec[] = property.parts && property.parts.length > 0
@@ -130,7 +132,7 @@ function CssRow({ property, colorFormat, onCommit, onReset }: {
       <div style={{ width: 14, flexShrink: 0, display: 'flex', justifyContent: 'flex-end' }}>
         {hover && property.modified && (
           <button
-            title="Reset to original"
+            title={t('panel.resetToOriginal')}
             onClick={handleReset}
             style={{
               background: 'none', border: 'none', padding: 0, cursor: 'pointer',

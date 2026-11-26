@@ -10,6 +10,7 @@ import {
   type SyncTarget,
 } from '../sync/providers';
 import type { SyncState } from '../sync/targets';
+import { providerLabel, useI18n } from '../i18n';
 
 export function SyncTargetsView({
   state, onAdd, onEdit, onToggle, onSetDefault, onDelete, onRefresh,
@@ -22,6 +23,7 @@ export function SyncTargetsView({
   onDelete: (target: SyncTarget) => void;
   onRefresh?: () => void;
 }) {
+  const { t } = useI18n();
   const [addOpen, setAddOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -61,14 +63,15 @@ export function SyncTargetsView({
         type: 'SYNC_TEST_TARGET',
         target,
       }) as SyncResult | undefined;
-      if (!result) notify(false, '后台无响应，请重新加载扩展后再试');
+      if (!result) notify(false, t('sync.noResponse'));
       else if (result.ok) {
-        notify(true, `「${target.name}」测试记录已写入${result.recordId ? ` · ${result.recordId}` : ''}`);
+        const id = result.recordId ? ` · ${result.recordId}` : '';
+        notify(true, `${t('sync.testOk', { name: target.name })}${id}`);
       } else {
-        notify(false, `「${target.name}」写入失败：${result.message}`);
+        notify(false, t('sync.testFail', { name: target.name, message: result.message }));
       }
     } catch {
-      notify(false, '发送失败，请重新加载扩展后再试');
+      notify(false, t('sync.sendFail'));
     } finally {
       setTestingId(null);
     }
@@ -104,14 +107,12 @@ export function SyncTargetsView({
         .dl-stl-btn {
           appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
           height: 28px; padding: 0 10px; border-radius: 6px;
-          border: 1px solid transparent;
-          background: var(--delab-field-bg, #ffffff); color: var(--delab-text, #141416);
+          border: none;
+          background: var(--delab-sel, rgba(0,0,0,0.07)); color: var(--delab-text, #141416);
           font-family: ${SANS}; font-size: 11px; font-weight: 600; cursor: pointer;
           transition: background 0.12s ease, opacity 0.12s ease;
         }
-        .dl-stl-btn:hover { background: var(--delab-row-hover, rgba(0,0,0,0.045)); }
-        .dl-stl-btn[data-soft='true'] { background: var(--delab-sel, rgba(0,0,0,0.07)); }
-        .dl-stl-btn[data-soft='true']:hover { background: var(--delab-border, rgba(0,0,0,0.08)); }
+        .dl-stl-btn:hover { background: var(--delab-border, rgba(0,0,0,0.08)); }
         .dl-stl-btn:disabled { opacity: 0.55; cursor: default; }
         .dl-stl-iconbtn {
           appearance: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
@@ -146,11 +147,13 @@ export function SyncTargetsView({
           background: var(--delab-bg, #f5f5f6); color: var(--delab-text-secondary, #57575e);
         }
         .dl-stl-banner[data-ok='true'] {
-          border-color: var(--delab-accent-soft, rgba(14,182,104,0.24));
-          background: var(--delab-accent-soft, rgba(14,182,104,0.1)); color: var(--delab-accent, #0eb668);
+          border-color: color-mix(in srgb, var(--delab-accent, #0eb668) 30%, transparent);
+          background: var(--delab-accent-soft, rgba(14,182,104,0.14)); color: var(--delab-accent, #0eb668);
         }
         .dl-stl-banner[data-ok='false'] {
-          border-color: rgba(229,72,77,0.28); background: rgba(229,72,77,0.08); color: var(--delab-danger, #e5484d);
+          border-color: color-mix(in srgb, var(--delab-danger, #e5484d) 30%, transparent);
+          background: color-mix(in srgb, var(--delab-danger, #e5484d) 12%, transparent);
+          color: var(--delab-danger, #e5484d);
         }
 
         /* 行式列表 */
@@ -237,20 +240,20 @@ export function SyncTargetsView({
       `}</style>
 
       <div className="dl-stl-pagehead">
-        <h1>同步文档</h1>
+        <h1>{t('sync.title')}</h1>
       </div>
 
       <div className="dl-stl-card">
         <div className="dl-stl-cardhead">
           <div>
-            <div className="dl-stl-cardtitle">同步文档管理</div>
+            <div className="dl-stl-cardtitle">{t('sync.cardTitle')}</div>
             <div className="dl-stl-desc">
-              管理已添加的同步文档，可编辑、测试或添加新的文档。
+              {t('sync.cardDesc')}
             </div>
           </div>
           <div className="dl-stl-headops">
             {onRefresh && (
-              <button type="button" className="dl-stl-iconbtn" title="刷新列表" onClick={onRefresh}>
+              <button type="button" className="dl-stl-iconbtn" title={t('sync.refresh')} onClick={onRefresh}>
                 <svg width="13" height="13" viewBox="0 0 48 48" fill="none" stroke="currentColor"
                   strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M40 24C40 32.8366 32.8366 40 24 40C15.1634 40 8 32.8366 8 24C8 15.1634 15.1634 8 24 8C30.5 8 36.1 11.6 38.9 16.9" />
@@ -259,8 +262,8 @@ export function SyncTargetsView({
               </button>
             )}
             <div className="dl-stl-add-wrap" ref={addRef}>
-              <button type="button" className="dl-stl-btn" data-soft="true" onClick={() => setAddOpen(open => !open)}>
-                + 添加文档
+              <button type="button" className="dl-stl-btn" onClick={() => setAddOpen(open => !open)}>
+                {t('sync.add')}
                 <svg width="9" height="9" viewBox="0 0 48 48" fill="none" stroke="currentColor"
                   strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M14 20L24 30L34 20" />
@@ -278,8 +281,8 @@ export function SyncTargetsView({
                         onAdd(provider.id);
                       }}
                     >
-                      {provider.label}
-                      {!provider.available && <span className="dl-stl-menu-note">即将支持</span>}
+                      {providerLabel(provider.id)}
+                      {!provider.available && <span className="dl-stl-menu-note">{t('sync.soon')}</span>}
                     </button>
                   ))}
                 </div>
@@ -295,10 +298,10 @@ export function SyncTargetsView({
 
           {state.targets.length === 0 ? (
             <div className="dl-stl-empty">
-              <div className="dl-stl-empty-art">同步文档</div>
-              <div className="dl-stl-empty-title">什么是同步文档？</div>
+              <div className="dl-stl-empty-art">{t('sync.emptyTag')}</div>
+              <div className="dl-stl-empty-title">{t('sync.emptyTitle')}</div>
               <div className="dl-stl-empty-desc">
-                把走查评论同步到团队文档，方便汇总和跟进。添加一份文档后，评论可以一键写入表格。
+                {t('sync.emptyDesc')}
               </div>
             </div>
           ) : (
@@ -315,7 +318,7 @@ export function SyncTargetsView({
                       className="dl-stl-star"
                       data-default={isDefault}
                       disabled={!target.enabled}
-                      title={!target.enabled ? '停用文档不能设为默认' : isDefault ? '默认同步文档' : '设为默认文档'}
+                      title={!target.enabled ? t('sync.setDefaultDisabled') : isDefault ? t('sync.defaultTitle') : t('sync.setDefault')}
                       onClick={() => onSetDefault(target.id)}
                     >
                       <svg width="12" height="12" viewBox="0 0 48 48"
@@ -326,18 +329,18 @@ export function SyncTargetsView({
                     </button>
 
                     <span className="dl-stl-avatar" data-provider={target.providerId}>
-                      {provider.label.slice(0, 1)}
+                      {providerLabel(provider.id).slice(0, 1)}
                     </span>
                     <span className="dl-stl-name-text" title={target.name}>{target.name}</span>
-                    {isDefault && <span className="dl-stl-default">默认</span>}
-                    <span className="dl-stl-platform">{provider.label}</span>
+                    {isDefault && <span className="dl-stl-default">{t('sync.default')}</span>}
+                    <span className="dl-stl-platform">{providerLabel(provider.id)}</span>
 
                     <div className="dl-stl-rowmenu">
                       <button
                         type="button"
                         className="dl-stl-caret"
-                        title="更多操作"
-                        aria-label="更多操作"
+                        title={t('sync.more')}
+                        aria-label={t('sync.more')}
                         onClick={() => setOpenMenu(openMenu === target.id ? null : target.id)}
                       >
                         <svg width="10" height="10" viewBox="0 0 48 48" fill="none" stroke="currentColor"
@@ -348,18 +351,18 @@ export function SyncTargetsView({
                       {openMenu === target.id && (
                         <div className="dl-stl-menu">
                           <button type="button" disabled={testingId === target.id} onClick={() => { void test(target); }}>
-                            {testingId === target.id ? '测试中…' : '测试同步'}
+                            {testingId === target.id ? t('common.testing') : t('sync.test')}
                           </button>
                           <button type="button" onClick={() => { setOpenMenu(null); onEdit(target); }}>
-                            编辑
+                            {t('common.edit')}
                           </button>
                           {!isDefault && (
                             <button type="button" disabled={!target.enabled} onClick={() => { setOpenMenu(null); onSetDefault(target.id); }}>
-                              设为默认
+                              {t('sync.setDefault')}
                             </button>
                           )}
                           <button type="button" data-danger="true" onClick={() => { setOpenMenu(null); onDelete(target); }}>
-                            删除
+                            {t('common.delete')}
                           </button>
                         </div>
                       )}
@@ -368,7 +371,7 @@ export function SyncTargetsView({
                     <span className="dl-stl-spacer" />
                     <span className="dl-stl-map" data-ok={total > 0 && matched === total}>{matched}/{total}</span>
 
-                    <label className="dl-stl-switch" title={target.enabled ? '停用' : '启用'}>
+                    <label className="dl-stl-switch" title={target.enabled ? t('sync.disable') : t('sync.enable')}>
                       <input
                         type="checkbox"
                         checked={target.enabled}

@@ -5,6 +5,7 @@ import { PropertyRow } from './PropertyRow';
 import { LayoutControls } from './LayoutControls';
 import { PositionControls } from './PositionControls';
 import { Dropdown } from './Dropdown';
+import { useI18n, groupLabel, designLabel } from '../i18n';
 
 /** 这几个属性合成「方向 + 对齐」控件，不再逐条列出 */
 const LAYOUT_KEYS = [
@@ -33,6 +34,7 @@ interface StylePanelProps {
 export function StylePanel({
   groups, showAll, colorFormat, onColorFormatChange, onCommit, onReset,
 }: StylePanelProps) {
+  const { t } = useI18n();
   const visibleGroups: Array<{ name: string; props: StyleProperty[] }> = [];
   for (const group of groups) {
     // 位置组默认收起，勾选 Show all 后再展示
@@ -86,7 +88,7 @@ export function StylePanel({
               fontSize: 11, fontWeight: 600, letterSpacing: '-0.01em',
               color: 'var(--delab-text, #141416)',
             }}>
-              {name}
+              {groupLabel(name)}
             </span>
             {hasColor && (
               <Dropdown
@@ -98,7 +100,7 @@ export function StylePanel({
                   { value: 'hsl', label: 'HSL' },
                 ]}
                 onChange={v => onColorFormatChange(v as ColorFormat)}
-                title="颜色格式"
+                title={t('panel.colorFormat')}
                 style={{ marginLeft: 'auto' }}
               />
             )}
@@ -114,7 +116,7 @@ export function StylePanel({
                   ...DISPLAY_OPTIONS.map(opt => ({ value: opt, label: opt })),
                 ]}
                 onChange={v => onCommit('display', v)}
-                title="display"
+                title={designLabel('display')}
                 style={{ marginLeft: 'auto' }}
               />
             )}
@@ -189,12 +191,13 @@ function PositionModeButton({ position, onCommit }: {
   position: string;
   onCommit: (prop: string, value: string) => boolean;
 }) {
+  const { t } = useI18n();
   const absolute = position.trim() === 'absolute';
   return (
     <button
       type="button"
-      title={absolute ? '取消绝对定位' : '绝对定位'}
-      aria-label={absolute ? '取消绝对定位' : '绝对定位'}
+      title={absolute ? t('panel.unabsolute') : t('panel.absolute')}
+      aria-label={absolute ? t('panel.unabsolute') : t('panel.absolute')}
       onClick={() => onCommit('position', absolute ? 'relative' : 'absolute')}
       style={{
         marginLeft: 'auto', width: 26, height: 26, padding: 0, flexShrink: 0,

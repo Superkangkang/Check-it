@@ -41,6 +41,7 @@ module.exports = {
         { from: 'dev/workspace.html', to: 'workspace.html' },
         { from: 'dev/options.html', to: 'options.html' },
         { from: 'dev/settings-demo.html', to: 'settings-demo.html' },
+        { from: 'src/hairline/kernel.js', to: 'hairline-kernel.js' },
       ],
     }),
   ],

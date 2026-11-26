@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MONO, SANS } from '../theme';
 import { CloudUploadIcon, CloseIcon } from './Icon';
 import { PROVIDERS, type SyncResult, type SyncTarget } from '../sync/providers';
+import { providerLabel, useI18n, type MessageKey } from '../i18n';
 
 function writeClipboard(text: string): Promise<void> {
   if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text);
@@ -17,6 +18,9 @@ function writeClipboard(text: string): Promise<void> {
   return Promise.resolve();
 }
 
+/** 地址隐藏态固定展示这一串圆点，不随真实地址长度变化 */
+const MASKED_ADDRESS = '•'.repeat(40);
+
 export function SyncTargetEditor({
   target, isNew, modal = false, onSave, onCancel,
 }: {
@@ -28,6 +32,7 @@ export function SyncTargetEditor({
   onCancel: () => void;
 }) {
   const provider = PROVIDERS[target.providerId];
+  const { t, locale } = useI18n();
   const [draft, setDraft] = useState<SyncTarget>(target);
   const [showErrors, setShowErrors] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
@@ -53,8 +58,9 @@ export function SyncTargetEditor({
     if (copyTimer.current) clearTimeout(copyTimer.current);
   }, []);
 
-  const errors = useMemo(() => provider.validate(draft), [provider, draft]);
-  const nameError = draft.name.trim() ? undefined : '请填写名称';
+  // locale 参与依赖：校验文案本身是多语言的
+  const errors = useMemo(() => provider.validate(draft), [provider, draft, locale]);
+  const nameError = draft.name.trim() ? undefined : t('editor.nameRequired');
   const errorCount = Object.keys(errors).length + (nameError ? 1 : 0);
   const matchedCount = provider.fieldDefs.filter(def => Boolean(draft.fields[def.key])).length;
   const mappingComplete = provider.fieldDefs.length > 0 && matchedCount === provider.fieldDefs.length;
@@ -74,11 +80,11 @@ export function SyncTargetEditor({
     try {
       await writeClipboard(provider.buildPrompt(draft));
       setPromptCopied(true);
-      notify('提示词已复制');
+      notify(t('editor.copyOk'));
       if (copyTimer.current) clearTimeout(copyTimer.current);
       copyTimer.current = setTimeout(() => setPromptCopied(false), 2200);
     } catch {
-      notify('复制失败，请手动选中复制');
+      notify(t('editor.copyFail'));
     }
   };
 
@@ -91,7 +97,7 @@ export function SyncTargetEditor({
 
     const keys = Object.keys(result.matched);
     if (!keys.length) {
-      setImportResult({ tone: 'error', text: '没有可匹配的字段，请检查粘贴内容' });
+      setImportResult({ tone: 'error', text: t('editor.noMatched') });
       return;
     }
 
@@ -101,13 +107,23 @@ export function SyncTargetEditor({
 
     const total = new Set([...Object.keys(draft.fields), ...keys]).size;
     if (result.unmatchedTitles.length) {
-      const names = result.unmatchedTitles.slice(0, 6).join('、');
-      const more = result.unmatchedTitles.length > 6 ? ' 等' : '';
-      setImportResult({ tone: 'warn', text: `已匹配 ${keys.length} 项；未识别：${names}${more}` });
+      const separator = locale === 'zh-CN' ? '、' : ', ';
+      const names = result.unmatchedTitles.slice(0, 6).join(separator);
+      const more = result.unmatchedTitles.length > 6 ? (locale === 'zh-CN' ? ' 等' : ' …') : '';
+      setImportResult({
+        tone: 'warn',
+        text: t('editor.matchedUnrecognized', { count: keys.length, names, more }),
+      });
     } else if (total < provider.fieldDefs.length) {
-      setImportResult({ tone: 'warn', text: `已匹配 ${keys.length} 项，还缺 ${provider.fieldDefs.length - total} 项` });
+      setImportResult({
+        tone: 'warn',
+        text: t('editor.matchedMissing', {
+          count: keys.length,
+          rest: provider.fieldDefs.length - total,
+        }),
+      });
     } else {
-      setImportResult({ tone: 'ok', text: `已匹配 ${keys.length} 项` });
+      setImportResult({ tone: 'ok', text: t('editor.matched', { count: keys.length }) });
     }
   };
 
@@ -121,11 +137,11 @@ export function SyncTargetEditor({
     setShowErrors(true);
     setTestResult(null);
     if (!draft.enabled) {
-      notify('请先启用该同步文档');
+      notify(t('editor.enableFirst'));
       return;
     }
     if (errorCount > 0) {
-      notify('请先修正标红的配置项');
+      notify(t('editor.fixErrors'));
       return;
     }
     setTesting(true);
@@ -136,18 +152,18 @@ export function SyncTargetEditor({
       }) as SyncResult | undefined;
 
       if (!result) {
-        setTestResult({ ok: false, title: '后台无响应' });
+        setTestResult({ ok: false, title: t('editor.noResponse') });
       } else if (result.ok) {
         setTestResult({
           ok: true,
-          title: '测试记录已写入',
+          title: t('editor.testOk'),
           detail: result.recordId ? `record_id: ${result.recordId}` : undefined,
         });
       } else {
-        setTestResult({ ok: false, title: `写入失败（${result.code}）`, detail: result.message });
+        setTestResult({ ok: false, title: t('editor.testFail', { code: result.code }), detail: result.message });
       }
     } catch {
-      setTestResult({ ok: false, title: '发送失败' });
+      setTestResult({ ok: false, title: t('editor.sendFail') });
     } finally {
       setTesting(false);
     }
@@ -156,10 +172,17 @@ export function SyncTargetEditor({
   const save = () => {
     setShowErrors(true);
     if (errorCount > 0 && draft.enabled) {
-      notify('请先修正标红的配置项');
+      notify(t('editor.fixErrors'));
       return;
     }
-    onSave({ ...draft, updatedAt: Date.now() });
+    // 高级选项不再在前端展示，统一按默认值保存
+    onSave({
+      ...draft,
+      includeSnapshot: true,
+      stripQuery: true,
+      timeoutMs: 10000,
+      updatedAt: Date.now(),
+    });
   };
 
   return (
@@ -168,10 +191,6 @@ export function SyncTargetEditor({
         .dl-ste {
           color: var(--delab-text, #141416); font-family: ${SANS};
           font-size: 12px; height: 100%; display: flex; flex-direction: column; min-height: 0;
-          /* 弹窗底色为卡片层（elevated），输入区回落到页面底色，保证层级与对比 */
-          --delab-field-bg: var(--delab-bg, #f5f5f6);
-          --delab-field-hover: color-mix(in srgb, var(--delab-bg, #f5f5f6) 88%, var(--delab-text, #141416) 12%);
-          --delab-field-border: var(--delab-border, rgba(0,0,0,0.08));
         }
         .dl-ste * { box-sizing: border-box; }
         .dl-ste-top {
@@ -193,8 +212,7 @@ export function SyncTargetEditor({
         .dl-ste-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 10px 16px 4px; }
         .dl-ste-field { margin-bottom: 16px; }
         .dl-ste-label { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; font-size: 12px; font-weight: 600; }
-        .dl-ste-req { color: var(--delab-danger, #e5484d); font-weight: 600; }
-        .dl-ste-desc { margin-top: 2px; font-size: 10.5px; line-height: 1.5; color: var(--delab-text-tertiary, #8a8a90); }
+        .dl-ste-req { color: var(--delab-danger, #e5484d); font-weight: 600; line-height: 1; transform: translateY(2px); }
         .dl-ste-input-wrap { position: relative; display: flex; align-items: center; }
         .dl-ste-input {
           width: 100%; height: 34px; padding: 0 10px; border-radius: 8px;
@@ -203,7 +221,10 @@ export function SyncTargetEditor({
           font-family: ${MONO}; font-size: 11px; outline: none;
           transition: border-color 0.12s ease, background 0.12s ease;
         }
-        .dl-ste-input:hover { background: var(--delab-field-hover, #f3f3f5); }
+        .dl-ste-input:hover {
+          background: var(--delab-field-hover, #f3f3f5);
+          border-color: var(--delab-field-border, rgba(0,0,0,0.12));
+        }
         .dl-ste-input:focus { border-color: var(--delab-accent, #0eb668); background: var(--delab-field-bg, #ffffff); }
         .dl-ste-input[data-error='true'] { border-color: var(--delab-danger, #e5484d); }
         .dl-ste-input::placeholder { color: var(--delab-text-tertiary, #8a8a90); }
@@ -215,23 +236,11 @@ export function SyncTargetEditor({
         }
         .dl-ste-eye:hover { color: var(--delab-text, #141416); }
         .dl-ste-error { margin-top: 4px; font-size: 10.5px; color: var(--delab-danger, #e5484d); }
-        .dl-ste-hint { margin-top: 4px; font-size: 10.5px; color: var(--delab-text-tertiary, #8a8a90); word-break: break-all; }
-        .dl-ste-prompt-wrap { position: relative; }
-        .dl-ste-prompt {
-          margin: 0; max-height: 96px; overflow: auto; padding: 9px 36px 9px 10px;
-          border-radius: 8px; background: var(--delab-field-bg, #ffffff);
-          color: var(--delab-text-secondary, #57575e);
-          font-family: ${MONO}; font-size: 10px; line-height: 1.6; white-space: pre-wrap; word-break: break-word;
-        }
-        .dl-ste-copy {
-          position: absolute; top: 6px; right: 6px; width: 22px; height: 22px;
-          display: inline-flex; align-items: center; justify-content: center; padding: 0;
-          border-radius: 5px; border: 1px solid var(--delab-border, rgba(0,0,0,0.08));
-          background: var(--delab-elevated, #ffffff); color: var(--delab-text-secondary, #57575e);
-          cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,0.08);
-        }
-        .dl-ste-copy:hover { color: var(--delab-text, #141416); }
-        .dl-ste-copy[data-copied='true'] { color: var(--delab-accent, #0eb668); }
+        .dl-ste-hint { margin: -1px 0 7px; font-size: 10.5px; line-height: 1.6; color: var(--delab-text-tertiary, #8a8a90); }
+        .dl-ste-name-row { display: flex; align-items: center; gap: 8px; }
+        .dl-ste-name-row .dl-ste-input { flex: 1 1 auto; min-width: 0; }
+        .dl-ste-btn.dl-ste-prompt-btn { flex: none; height: 34px; white-space: nowrap; }
+        .dl-ste-prompt-btn[data-copied='true'] { color: var(--delab-accent, #0eb668); }
         .dl-ste-textarea-wrap { position: relative; }
         .dl-ste-textarea {
           display: block; width: 100%; min-height: 108px; resize: vertical; padding: 9px 10px 40px;
@@ -244,40 +253,48 @@ export function SyncTargetEditor({
         }
         .dl-ste-textarea-actions .dl-ste-btn {
           height: 24px; padding: 0 8px; font-size: 10.5px; border-radius: 5px;
-          background: var(--delab-elevated, #ffffff);
         }
-        .dl-ste-textarea:hover { background: var(--delab-field-hover, #f3f3f5); }
+        .dl-ste-textarea:hover {
+          background: var(--delab-field-hover, #f3f3f5);
+          border-color: var(--delab-field-border, rgba(0,0,0,0.12));
+        }
         .dl-ste-textarea:focus { border-color: var(--delab-accent, #0eb668); background: var(--delab-field-bg, #ffffff); }
         .dl-ste-textarea::placeholder { color: var(--delab-text-tertiary, #8a8a90); }
-        .dl-ste-actions { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
         .dl-ste-btn {
           appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
           height: 30px; padding: 0 12px; border-radius: 7px;
-          border: 1px solid var(--delab-border, rgba(0,0,0,0.08));
-          background: var(--delab-field-bg, #ffffff); color: var(--delab-text, #141416);
+          border: none;
+          background: var(--delab-sel, rgba(0,0,0,0.07)); color: var(--delab-text, #141416);
           font-family: ${SANS}; font-size: 11px; font-weight: 600; cursor: pointer;
           transition: background 0.12s ease, opacity 0.12s ease;
         }
-        .dl-ste-btn:hover { background: var(--delab-row-hover, rgba(0,0,0,0.045)); }
-        .dl-ste-btn[data-primary='true'] { border-color: transparent; background: var(--delab-btn-bg, #141416); color: var(--delab-btn-text, #ffffff); }
-        .dl-ste-btn[data-primary='true']:hover { opacity: 0.88; }
-        .dl-ste-btn[data-danger='true'] { color: var(--delab-danger, #e5484d); border-color: transparent; background: transparent; padding-left: 6px; padding-right: 6px; }
-        .dl-ste-btn[data-danger='true']:hover { background: rgba(229,72,77,0.08); }
+        .dl-ste-btn:hover { background: var(--delab-border, rgba(0,0,0,0.08)); }
+        .dl-ste-btn[data-primary='true'] { background: var(--delab-btn-bg, #141416); color: var(--delab-btn-text, #ffffff); }
+        .dl-ste-btn[data-primary='true']:hover { opacity: 0.88; background: var(--delab-btn-bg, #141416); }
         .dl-ste-btn:disabled { opacity: 0.55; cursor: default; }
         .dl-ste-result {
           display: flex; flex-direction: column; gap: 2px; margin-top: 8px;
           padding: 7px 9px; border-radius: 6px; font-size: 10.5px; line-height: 1.6;
           background: var(--delab-field-bg, #ffffff); color: var(--delab-text-secondary, #57575e);
         }
-        .dl-ste-result[data-ok='true'] { background: var(--delab-accent-soft, rgba(14,182,104,0.1)); color: var(--delab-accent, #0eb668); }
-        .dl-ste-result[data-ok='false'] { background: rgba(229,72,77,0.08); color: var(--delab-danger, #e5484d); }
+        .dl-ste-result[data-ok='true'] { background: var(--delab-accent-soft, rgba(14,182,104,0.14)); color: var(--delab-accent, #0eb668); }
+        .dl-ste-result[data-ok='false'] {
+          background: color-mix(in srgb, var(--delab-danger, #e5484d) 12%, transparent);
+          color: var(--delab-danger, #e5484d);
+        }
         .dl-ste-import-result {
           margin-top: 6px; padding: 6px 8px; border-radius: 6px; font-size: 10.5px; line-height: 1.6;
           background: var(--delab-field-bg, #ffffff); color: var(--delab-text-secondary, #57575e);
         }
-        .dl-ste-import-result[data-tone='ok'] { background: var(--delab-accent-soft, rgba(14,182,104,0.1)); color: var(--delab-accent, #0eb668); }
-        .dl-ste-import-result[data-tone='warn'] { background: rgba(183,121,31,0.1); color: #b7791f; }
-        .dl-ste-import-result[data-tone='error'] { background: rgba(229,72,77,0.08); color: var(--delab-danger, #e5484d); }
+        .dl-ste-import-result[data-tone='ok'] { background: var(--delab-accent-soft, rgba(14,182,104,0.14)); color: var(--delab-accent, #0eb668); }
+        .dl-ste-import-result[data-tone='warn'] {
+          background: color-mix(in srgb, var(--delab-warning, #b7791f) 12%, transparent);
+          color: var(--delab-warning, #b7791f);
+        }
+        .dl-ste-import-result[data-tone='error'] {
+          background: color-mix(in srgb, var(--delab-danger, #e5484d) 12%, transparent);
+          color: var(--delab-danger, #e5484d);
+        }
         .dl-ste-field-head { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
         .dl-ste-field-head .dl-ste-label { margin-bottom: 0; }
         .dl-ste-mapchip { position: relative; margin-left: auto; flex: none; display: flex; align-items: center; outline: none; cursor: default; }
@@ -300,28 +317,11 @@ export function SyncTargetEditor({
         .dl-ste-map-id { font-family: ${MONO}; font-size: 9.5px; color: var(--delab-text-secondary, #57575e); white-space: nowrap; }
         .dl-ste-map-miss { font-size: 9.5px; color: var(--delab-text-tertiary, #8a8a90); white-space: nowrap; }
         .dl-ste-map-row[data-missing='true'] .dl-ste-map-miss { color: var(--delab-danger, #e5484d); }
-        .dl-ste-advanced { margin: 2px 0 8px; }
-        .dl-ste-advanced > summary {
-          list-style: none; display: flex; align-items: center; gap: 6px;
-          padding: 8px 0; font-size: 12px; font-weight: 600;
-          color: var(--delab-text-secondary, #57575e); cursor: pointer; user-select: none;
-        }
-        .dl-ste-advanced > summary::-webkit-details-marker { display: none; }
-        .dl-ste-advanced > summary svg { transition: transform 0.15s ease; color: var(--delab-text-tertiary, #8a8a90); }
-        .dl-ste-advanced[open] > summary svg { transform: rotate(90deg); }
-        .dl-ste-advanced-inner { padding: 2px 0 4px; }
-        .dl-ste-row {
-          display: flex; align-items: center; justify-content: space-between; gap: 12px;
-          padding: 8px 0;
-        }
-        .dl-ste-check { display: inline-flex; align-items: center; gap: 7px; flex: none; font-size: 11px; cursor: pointer; }
-        .dl-ste-check input { accent-color: var(--delab-accent, #0eb668); }
-        .dl-ste-inline-input { width: 180px; }
         .dl-ste-footer {
           flex: none; display: flex; align-items: center; gap: 8px;
           padding: 10px 16px 14px;
         }
-        .dl-ste-footer .dl-ste-btn[data-primary='true'] { margin-left: auto; }
+        .dl-ste-footer-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
         .dl-ste-toast {
           position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%);
           padding: 8px 14px; border-radius: 8px; z-index: 20; pointer-events: none;
@@ -331,10 +331,10 @@ export function SyncTargetEditor({
       `}</style>
 
       <div className="dl-ste-top">
-        <span className="dl-ste-title">{isNew ? '添加文档' : '编辑文档'}</span>
-        <span className="dl-ste-platform">{provider.label}</span>
+        <span className="dl-ste-title">{isNew ? t('editor.addTitle') : t('editor.editTitle')}</span>
+        <span className="dl-ste-platform">{providerLabel(provider.id)}</span>
         {modal && (
-          <button type="button" className="dl-ste-close" onClick={onCancel} title="关闭" aria-label="关闭">
+          <button type="button" className="dl-ste-close" onClick={onCancel} title={t('common.close')} aria-label={t('common.close')}>
             <CloseIcon size={13} />
           </button>
         )}
@@ -342,29 +342,22 @@ export function SyncTargetEditor({
 
       <div className="dl-ste-body">
         <div className="dl-ste-field">
-          <div className="dl-ste-label"><span className="dl-ste-req">*</span>名称</div>
-          <input
-            className="dl-ste-input"
-            style={{ fontFamily: SANS }}
-            value={draft.name}
-            onChange={event => update('name', event.target.value)}
-            placeholder="例如：走查-主表"
-            data-error={showErrors && Boolean(nameError)}
-          />
-          {showErrors && nameError && <div className="dl-ste-error">{nameError}</div>}
-        </div>
-
-        <div className="dl-ste-field">
-          <div className="dl-ste-label">建表提示词</div>
-          <div className="dl-ste-prompt-wrap">
-            <pre className="dl-ste-prompt">{provider.buildPrompt(draft)}</pre>
+          <div className="dl-ste-label"><span className="dl-ste-req">*</span>{t('editor.name')}</div>
+          <div className="dl-ste-name-row">
+            <input
+              className="dl-ste-input"
+              style={{ fontFamily: SANS }}
+              value={draft.name}
+              onChange={event => update('name', event.target.value)}
+              placeholder={t('editor.namePlaceholder')}
+              data-error={showErrors && Boolean(nameError)}
+            />
             <button
               type="button"
-              className="dl-ste-copy"
+              className="dl-ste-btn dl-ste-prompt-btn"
               data-copied={promptCopied}
               onClick={copyPrompt}
-              title={promptCopied ? '已复制' : '复制提示词'}
-              aria-label="复制提示词"
+              title={t('editor.copyPromptTitle')}
             >
               {promptCopied ? (
                 <svg width="12" height="12" viewBox="0 0 48 48" fill="none" stroke="currentColor"
@@ -378,18 +371,25 @@ export function SyncTargetEditor({
                   <path d="M32 16V10a4 4 0 0 0-4-4H10a4 4 0 0 0-4 4v18a4 4 0 0 0 4 4h6" />
                 </svg>
               )}
+              {promptCopied ? t('editor.copied') : t('editor.copyPrompt')}
             </button>
           </div>
+          {showErrors && nameError && <div className="dl-ste-error">{nameError}</div>}
         </div>
 
         <div className="dl-ste-field">
-          <div className="dl-ste-label"><span className="dl-ste-req">*</span>Webhook 地址</div>
+          <div className="dl-ste-label"><span className="dl-ste-req">*</span>{t('editor.address')}</div>
+          <div className="dl-ste-hint">
+            {t('editor.addressPath')}
+          </div>
           <div className="dl-ste-input-wrap">
             <input
               className="dl-ste-input"
-              type={showSecret ? 'text' : 'password'}
-              value={draft.webhookUrl}
+              type="text"
+              readOnly={!showSecret}
+              value={showSecret || !draft.webhookUrl ? draft.webhookUrl : MASKED_ADDRESS}
               onChange={event => update('webhookUrl', event.target.value)}
+              onFocus={() => { if (!showSecret) setShowSecret(true); }}
               placeholder="https://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet/webhook?key=..."
               spellCheck={false}
               autoComplete="off"
@@ -398,7 +398,7 @@ export function SyncTargetEditor({
             <button
               type="button"
               className="dl-ste-eye"
-              title={showSecret ? '隐藏' : '显示完整地址'}
+              title={showSecret ? t('editor.hideAddress') : t('editor.showAddress')}
               onClick={() => setShowSecret(value => !value)}
             >
               <svg width="14" height="14" viewBox="0 0 48 48" fill="none" stroke="currentColor"
@@ -415,8 +415,8 @@ export function SyncTargetEditor({
 
         <div className="dl-ste-field">
           <div className="dl-ste-field-head">
-            <div className="dl-ste-label"><span className="dl-ste-req">*</span>字段映射</div>
-            <div className="dl-ste-mapchip" tabIndex={0} aria-label={`已匹配 ${matchedCount} / ${provider.fieldDefs.length}`}>
+            <div className="dl-ste-label"><span className="dl-ste-req">*</span>{t('editor.mapping')}</div>
+            <div className="dl-ste-mapchip" tabIndex={0} aria-label={t('editor.matchedChip', { matched: matchedCount, total: provider.fieldDefs.length })}>
               <span className="dl-ste-chip" data-tone={mappingComplete ? 'ok' : 'muted'}>
                 {matchedCount}/{provider.fieldDefs.length}
               </span>
@@ -428,18 +428,22 @@ export function SyncTargetEditor({
                     <div className="dl-ste-map-row" key={def.key} data-missing={missing}>
                       <span className="dl-ste-map-name">
                         {def.required && <span className="dl-ste-req">*</span>}
-                        {def.label}
+                        {t(`field.${def.key}` as MessageKey)}
                       </span>
                       {fieldId
                         ? <span className="dl-ste-map-id">{fieldId}</span>
                         : <span className="dl-ste-map-miss">
-                            {showErrors && def.required ? '缺少必填映射' : '未匹配'}
+                            {showErrors && def.required ? t('editor.missingRequired') : t('editor.unmatched')}
                           </span>}
                     </div>
                   );
                 })}
               </div>
             </div>
+          </div>
+
+          <div className="dl-ste-hint">
+            {t('editor.mappingPath')}
           </div>
 
           <div className="dl-ste-textarea-wrap">
@@ -450,12 +454,12 @@ export function SyncTargetEditor({
                 setImportText(event.target.value);
                 setImportResult(null);
               }}
-              placeholder={'粘贴字段列表或示例数据，例如：\n评论内容    f0e1ac'}
+              placeholder={t('editor.mappingPlaceholder')}
               spellCheck={false}
             />
             <div className="dl-ste-textarea-actions">
-              <button type="button" className="dl-ste-btn" onClick={applyFieldMap}>解析映射</button>
-              <button type="button" className="dl-ste-btn" onClick={clearMapping}>清空</button>
+              <button type="button" className="dl-ste-btn" onClick={applyFieldMap}>{t('editor.parse')}</button>
+              <button type="button" className="dl-ste-btn" onClick={clearMapping}>{t('editor.clear')}</button>
             </div>
           </div>
 
@@ -465,74 +469,6 @@ export function SyncTargetEditor({
             </div>
           )}
         </div>
-
-        <details className="dl-ste-advanced">
-          <summary>
-            <svg width="9" height="9" viewBox="0 0 48 48" fill="none" stroke="currentColor"
-              strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M18 10L32 24L18 38" />
-            </svg>
-            高级选项
-          </summary>
-          <div className="dl-ste-advanced-inner">
-            <div className="dl-ste-row">
-              <span className="dl-ste-label" style={{ marginBottom: 0 }}>包含截图</span>
-              <label className="dl-ste-check">
-                <input
-                  type="checkbox"
-                  checked={draft.includeSnapshot}
-                  onChange={event => update('includeSnapshot', event.target.checked)}
-                />
-                开启
-              </label>
-            </div>
-            <div className="dl-ste-row">
-              <span className="dl-ste-label" style={{ marginBottom: 0 }}>链接去除 query / hash</span>
-              <label className="dl-ste-check">
-                <input
-                  type="checkbox"
-                  checked={draft.stripQuery}
-                  onChange={event => update('stripQuery', event.target.checked)}
-                />
-                开启
-              </label>
-            </div>
-            <div className="dl-ste-row">
-              <span className="dl-ste-label" style={{ marginBottom: 0 }}>上报人</span>
-              <input
-                className="dl-ste-input dl-ste-inline-input"
-                style={{ fontFamily: SANS }}
-                value={draft.reporter}
-                onChange={event => update('reporter', event.target.value)}
-                placeholder="默认留空"
-                maxLength={40}
-              />
-            </div>
-            <div className="dl-ste-row">
-              <span className="dl-ste-label" style={{ marginBottom: 0 }}>请求超时</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <input
-                  className="dl-ste-input"
-                  type="number"
-                  min={3}
-                  max={30}
-                  step={1}
-                  style={{ width: 72 }}
-                  value={Math.round(draft.timeoutMs / 1000)}
-                  onChange={event => {
-                    const seconds = Number(event.target.value);
-                    if (Number.isFinite(seconds)) update('timeoutMs', seconds * 1000);
-                  }}
-                  onBlur={() => {
-                    const seconds = Math.round(draft.timeoutMs / 1000);
-                    update('timeoutMs', Math.min(30, Math.max(3, seconds)) * 1000);
-                  }}
-                />
-                <span className="dl-ste-desc" style={{ marginTop: 0 }}>秒</span>
-              </div>
-            </div>
-          </div>
-        </details>
 
         {testResult && (
           <div className="dl-ste-result" data-ok={testResult.ok}>
@@ -545,11 +481,12 @@ export function SyncTargetEditor({
       <div className="dl-ste-footer">
         <button type="button" className="dl-ste-btn" onClick={test} disabled={testing}>
           <CloudUploadIcon size={12} />
-          {testing ? '测试中…' : '测试'}
+          {testing ? t('common.testing') : t('common.test')}
         </button>
-        <button type="button" className="dl-ste-btn" data-primary="true" onClick={save}>
-          保存
-        </button>
+        <div className="dl-ste-footer-actions">
+          <button type="button" className="dl-ste-btn" onClick={onCancel}>{t('common.cancel')}</button>
+          <button type="button" className="dl-ste-btn" data-primary="true" onClick={save}>{t('common.save')}</button>
+        </div>
       </div>
 
       {toast && <div className="dl-ste-toast">{toast}</div>}

@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from 'react';
 import { GearIcon } from './Icon';
+import { useI18n } from '../i18n';
 
 const iconBtn: CSSProperties = {
   appearance: 'none',
@@ -19,12 +20,13 @@ const iconBtn: CSSProperties = {
 };
 
 export function SettingsMenu({ onConfigure }: { onConfigure: () => void }) {
+  const { t } = useI18n();
   return (
     <button
       type="button"
       onClick={onConfigure}
-      title="设置"
-      aria-label="设置"
+      title={t('settings.title')}
+      aria-label={t('settings.title')}
       style={iconBtn}
       onMouseEnter={e => {
         e.currentTarget.style.background = 'var(--delab-row-hover, rgba(0,0,0,0.045))';

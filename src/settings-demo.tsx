@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { SettingsCenter } from './components/SettingsCenter';
 import { ThemeManager, SANS } from './theme';
 import { injectFonts } from './fonts';
+import { initI18n } from './i18n';
 import type { SyncState } from './sync/targets';
 import type { SyncTarget } from './sync/providers';
 
@@ -25,7 +26,6 @@ const FIELDS_FULL: Record<string, string> = {
   createdAt: 'fld_time10',
   snapshot: 'fld_shot11',
   status: 'fld_status12',
-  reporter: 'fld_reporter13',
 };
 
 const FIELDS_PARTIAL: Record<string, string> = {
@@ -43,7 +43,6 @@ function makeTarget(overrides: Partial<SyncTarget> & Pick<SyncTarget, 'id' | 'na
     fields: FIELDS_FULL,
     includeSnapshot: true,
     stripQuery: true,
-    reporter: '',
     timeoutMs: 10000,
     createdAt: now,
     updatedAt: now,
@@ -128,6 +127,7 @@ try {
   if (existing) Object.assign(existing, stubChrome);
 }
 injectFonts();
+void initI18n();
 
 /* --- 2. 演示页 --------------------------------------------------------- */
 

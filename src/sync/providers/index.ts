@@ -2,6 +2,7 @@
 
 import { wecomProvider } from './wecom';
 import type { SyncProvider, SyncProviderId } from './types';
+import { providerLabel, t } from '../../i18n';
 
 /** 占位平台：菜单里展示「即将支持」，不可创建目标 */
 function placeholder(id: SyncProviderId, label: string): SyncProvider {
@@ -17,14 +18,14 @@ function placeholder(id: SyncProviderId, label: string): SyncProvider {
       matched: {},
       unmatchedTitles: [],
       entryCount: 0,
-      error: `${label}暂未支持`,
+      error: t('provider.unavailable', { label: providerLabel(id) }),
     }),
     buildValues: () => null,
     buildTestValues: () => ({}),
     post: async () => ({
       ok: false,
       code: 'provider_unavailable',
-      message: `${label}暂未支持`,
+      message: t('provider.unavailable', { label: providerLabel(id) }),
       retryable: false,
     }),
   };

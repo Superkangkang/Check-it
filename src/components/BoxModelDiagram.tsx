@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react';
 import { BoxModel } from '../style-extractor';
 import { useTheme } from '../theme-context';
+import { useI18n } from '../i18n';
 
 // 色系与页面 overlay 保持一致：margin 品红 / border 绿 / padding 青 / content 蓝
 // 内层填充叠在外层之上，透明度控制较低避免混色发闷
@@ -32,6 +33,7 @@ interface Props {
 export function BoxModelDiagram({ bm, onCommit }: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const { isDark } = useTheme();
+  const { t } = useI18n();
   const CT = isDark ? CT_DARK : CT_LIGHT;
 
   const toggle = useCallback(() => setCollapsed(v => !v), []);
@@ -50,7 +52,7 @@ export function BoxModelDiagram({ bm, onCommit }: Props) {
           color: 'var(--delab-text, #141416)',
         }}
       >
-        <span>Box Model</span>
+        <span>{t('panel.boxModel')}</span>
         <span style={{ fontSize: 13, lineHeight: 1, color: 'var(--delab-text-tertiary, #8a8a90)' }}>{collapsed ? '+' : '\u2212'}</span>
       </div>
       <div style={{

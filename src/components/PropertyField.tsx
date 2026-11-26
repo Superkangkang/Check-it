@@ -5,6 +5,7 @@ import { normalizeInput } from '../property-controls';
 import { toHex } from '../style-extractor';
 import { fieldShell, fieldInput, fieldAffix, splitUnit, formatNumber } from './field-base';
 import { Dropdown } from './Dropdown';
+import { useI18n } from '../i18n';
 
 export interface FieldSpec {
   /** Value currently applied on the page */
@@ -33,6 +34,7 @@ interface PropertyFieldProps {
 const NUMERIC = /^-?\d*\.?\d*(\s*,\s*-?\d*\.?\d*)?$/;
 
 export function PropertyField({ spec, onCommit }: PropertyFieldProps) {
+  const { t } = useI18n();
   const { cssProp, control, unit, prefix, readOnly } = spec;
   const numeric = control === 'length' || control === 'number';
   // 数值类把单位拆出来固定在框内右侧，编辑时只需要输入数字
@@ -162,7 +164,7 @@ export function PropertyField({ spec, onCommit }: PropertyFieldProps) {
             type="color"
             value={swatch}
             onChange={e => { setDraft(e.target.value); commit(e.target.value); }}
-            title="Pick a color"
+            title={t('panel.pickColor')}
             style={{
               position: 'absolute', inset: 0, width: '100%', height: '100%',
               padding: 0, border: 'none', opacity: 0, cursor: 'pointer',

@@ -3,10 +3,13 @@
 import { CommentThread } from './comment-store';
 import type { SyncTarget } from './sync/providers';
 import { SANS, MONO } from './theme';
+import { t, getLocale } from './i18n';
 
 export interface PopoverActions {
   onSubmit: (body: string) => void;
   onToggleResolve: (thread: CommentThread) => void;
+  /** 修改一条已有评论的正文 */
+  onEdit: (thread: CommentThread, body: string) => void;
   /** 同步这条评论到指定目标（不传则默认目标） */
   onSync: (thread: CommentThread, targetId?: string) => void;
   /** 未配置时打开插件内的企微同步设置 */
@@ -29,6 +32,7 @@ const icon = (paths: string) =>
 const ICON_COPY = icon('<path d="M21.9381 17.9258H37.9876C40.2036 17.9258 42 19.7222 42 21.9382V37.9877C42 40.2037 40.2036 42.0001 37.9876 42.0001H21.9381C19.7221 42.0001 17.9257 40.2037 17.9257 37.9877V21.9382C17.9257 19.7222 19.7221 17.9258 21.9381 17.9258Z"/><path d="M12.0186 32.0805H10.0124C8.94823 32.0805 7.92767 31.6578 7.1752 30.9053C6.42273 30.1528 6 29.1323 6 28.0681V10.0124C6 8.94823 6.42273 7.92767 7.1752 7.1752C7.92767 6.42273 8.94823 6 10.0124 6H28.0681C29.1323 6 30.1528 6.42273 30.9053 7.1752C31.6578 7.92767 32.0805 8.94823 32.0805 10.0124V12.0186"/>');
 const ICON_RESOLVE = icon('<path d="M42 24C42 33.9411 33.9411 42 24 42C14.0589 42 6 33.9411 6 24C6 14.0589 14.0589 6 24 6C33.9411 6 42 14.0589 42 24Z"/><path d="M17 24L22 29L31 20"/>');
 const ICON_CLOSE = icon('<path d="M38 10L10 38"/><path d="M10 10L38 38"/>');
+const ICON_EDIT = icon('<path d="M30 6L42 18L18 42H6V30L30 6Z"/><path d="M24 12L36 24"/>');
 const ICON_SYNC = icon('<path d="M14 34C9.6 34 6 30.4 6 26c0-4 3-7.4 6.9-7.9C14.4 13.9 18.7 11 23.6 11c5.2 0 9.7 3.2 11.3 7.8 4.3.2 7.7 3.7 7.7 8.1 0 4.4-3.6 8-8 8"/><path d="M24 42V24"/><path d="m18 30 6-6 6 6"/>');
 
 function formatTime(ts: number): string {
@@ -116,17 +120,12 @@ export class CommentPopover {
     document.addEventListener('mousedown', this.handleOutside, true);
   }
 
-  /** 点击图标后弹出的纯输入框：整个容器就是输入区 */
-  openComposer(target: Element) {
-    this.mount(target);
-    this.header.style.display = 'none';
-    this.card.style.border = 'none';
-    this.body.style.padding = '0';
-    this.body.replaceChildren();
-
+  /** 输入框：回车提交，Shift+Enter 换行，输入法组词时回车留给输入法 */
+  private composerField(value: string, onCommit: (body: string) => void, onCancel: () => void) {
     const textarea = document.createElement('textarea');
     textarea.rows = 3;
-    textarea.placeholder = '写下评论，回车提交';
+    textarea.value = value;
+    textarea.placeholder = t('overlay.placeholder');
     textarea.style.cssText = `
       display: block;
       width: 100%;
@@ -144,48 +143,66 @@ export class CommentPopover {
       outline: none;
     `;
 
-    const commit = () => {
-      const value = textarea.value.trim();
-      if (!value) return;
-      this.actions.onSubmit(value);
-    };
+    // 拼音等输入法组词时按回车是「上屏」，这一下不能当成提交
+    let composing = false;
+    textarea.addEventListener('compositionstart', () => { composing = true; });
+    textarea.addEventListener('compositionend', () => { composing = false; });
 
     textarea.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
         // 输入态下 Esc 由输入框自己收起，避免被全局快捷键提前拦下
         event.preventDefault();
         event.stopPropagation();
-        this.dismiss();
+        onCancel();
         return;
       }
-      if (event.key === 'Enter' && !event.shiftKey) {
-        event.preventDefault();
-        commit();
-      }
+      if (event.key !== 'Enter' || event.shiftKey) return;
+      // composing / isComposing / keyCode 229 覆盖 Chrome、Safari 与新输入法的差异
+      if (composing || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      onCommit(textarea.value);
     });
+
+    return textarea;
+  }
+
+  /** 点击图标后弹出的纯输入框：整个容器就是输入区 */
+  openComposer(target: Element) {
+    this.mount(target);
+    this.header.style.display = 'none';
+    this.card.style.border = 'none';
+    this.body.style.padding = '0';
+    this.body.replaceChildren();
+
+    const textarea = this.composerField('', body => {
+      const value = body.trim();
+      if (!value) return;
+      this.actions.onSubmit(value);
+    }, () => this.dismiss());
 
     this.body.appendChild(textarea);
     this.show();
     textarea.focus();
   }
 
-  /** 点击页面上的编号气泡展开已有评论 */
-  openThread(target: Element, thread: CommentThread, index: number, syncing = false) {
+  /** 点击页面上的气泡展开已有评论 */
+  openThread(target: Element, thread: CommentThread, syncing = false) {
     this.mount(target);
     this.header.style.display = 'flex';
     this.card.style.border = '1px solid var(--delab-border-strong, rgba(0, 0, 0, 0.16))';
     this.body.style.padding = '10px';
     this.body.replaceChildren();
 
-    // 头部只留序号与时间，操作用图标放在右上角
-    this.title.textContent = `#${index} · ${formatTime(thread.createdAt)}`;
+    // 头部只留时间，操作用图标放在右上角
+    this.title.textContent = formatTime(thread.createdAt);
     this.title.title = '';
     this.ops.replaceChildren(
-      this.iconButton(ICON_COPY, '复制给 AI', () => this.actions.onCopyAll()),
+      this.iconButton(ICON_COPY, t('overlay.copyForAi'), () => this.actions.onCopyAll()),
+      this.iconButton(ICON_EDIT, t('overlay.edit'), () => this.showEditor(thread, syncing)),
       // 已解决评论在气泡与列表中均不可达（等同删除），这里只会是「标记解决」
-      this.iconButton(ICON_RESOLVE, '标记解决', () => this.actions.onToggleResolve(thread)),
+      this.iconButton(ICON_RESOLVE, t('overlay.markResolved'), () => this.actions.onToggleResolve(thread)),
       this.syncButton(thread, syncing),
-      this.iconButton(ICON_CLOSE, '关闭', () => this.dismiss())
+      this.iconButton(ICON_CLOSE, t('overlay.close'), () => this.dismiss())
     );
 
     const text = document.createElement('div');
@@ -198,7 +215,7 @@ export class CommentPopover {
       const shot = document.createElement('img');
       shot.src = thread.snapshot;
       shot.alt = '';
-      shot.title = '查看大图';
+      shot.title = t('overlay.viewLarge');
       shot.style.cssText = `
         display: block;
         width: 100%;
@@ -222,6 +239,40 @@ export class CommentPopover {
 
   isOpen(): boolean {
     return this.opened;
+  }
+
+  /** 把只读正文换成输入框：回车保存，Esc 取消 */
+  private showEditor(thread: CommentThread, syncing: boolean) {
+    const target = this.target;
+    if (!target) return;
+
+    this.body.replaceChildren();
+    this.ops.replaceChildren(
+      this.iconButton(ICON_CLOSE, t('overlay.close'), () => this.dismiss())
+    );
+
+    const back = () => this.openThread(target, thread, syncing);
+
+    const textarea = this.composerField(thread.body, body => {
+      const value = body.trim();
+      if (!value || value === thread.body) {
+        back();
+        return;
+      }
+      this.actions.onEdit(thread, value);
+    }, back);
+
+    // 弹层本身已有内边距，这里去掉输入框自带的，保持文字对齐
+    textarea.style.padding = '0';
+    textarea.style.height = '76px';
+
+    const hint = document.createElement('div');
+    hint.textContent = t('overlay.editHint');
+    hint.style.cssText = 'margin-top:6px;font-size:10px;color:var(--delab-text-tertiary,#8a8a90);';
+
+    this.body.append(textarea, hint);
+    textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
   }
 
   close() {
@@ -325,20 +376,27 @@ export class CommentPopover {
     button.innerHTML = ICON_SYNC;
     button.disabled = pending || synced;
 
-    const targetHint = effective ? `「${effective.name}」` : '';
+    const targetName = effective
+      ? (getLocale() === 'zh-CN' ? `「${effective.name}」` : effective.name)
+      : '';
     const label = synced
-      ? `已同步到${targetHint || '同步目标'}${report?.at ? ` · ${formatTime(report.at)}` : ''}`
+      ? t('overlay.synced', { target: targetName || t('overlay.syncNone') })
+        + (report?.at ? ` · ${formatTime(report.at)}` : '')
         + (report?.recordId ? ` · ${report.recordId}` : '')
       : pending
-        ? `同步中…${targetHint}`
+        ? t('overlay.syncPending', { target: targetName })
         : failed
-          ? `${targetHint || ''}同步失败：${report?.error?.message ?? '未知错误'}`
-            + `（点击${configError ? '打开设置' : '重试'}）`
+          ? t('overlay.syncFail', {
+              target: targetName,
+              message: report?.error?.message ?? t('comments.unknownError'),
+            }) + t('overlay.syncFailHint', {
+              action: configError ? t('overlay.actionSettings') : t('overlay.actionRetry'),
+            })
           : effective
             ? (this.syncTargets.length > 1
-                ? `同步到${targetHint}（点击选择目标）`
-                : `同步到${targetHint}`)
-            : '同步到同步目标';
+                ? t('overlay.syncPickTarget', { target: targetName })
+                : t('overlay.syncToTarget', { target: targetName }))
+            : t('overlay.syncNone');
     button.title = label;
     button.setAttribute('aria-label', label);
 
@@ -401,7 +459,7 @@ export class CommentPopover {
     `;
 
     const label = document.createElement('span');
-    label.textContent = '发送到';
+    label.textContent = t('overlay.sendTo');
     label.style.cssText = 'font-size: 10px; color: var(--delab-text-tertiary, #8a8a90);';
     box.append(label);
 
@@ -409,7 +467,7 @@ export class CommentPopover {
       const isDefault = target.id === this.defaultTargetId;
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = isDefault ? `${target.name}（默认）` : target.name;
+      button.textContent = isDefault ? `${target.name}${t('overlay.defaultBadge')}` : target.name;
       button.style.cssText = `
         appearance: none;
         max-width: 150px;

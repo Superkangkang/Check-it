@@ -4,8 +4,6 @@ import { ElementIdentity, resolveElement } from './element-identity';
 
 export interface PinInput {
   id: string;
-  /** 展示编号，从 1 开始 */
-  index: number;
   identity: ElementIdentity;
   active: boolean;
   onClick: (id: string) => void;
@@ -18,6 +16,8 @@ interface PinRecord {
 }
 
 const PIN_SIZE = 22;
+/** 贴视口边缘时保留的呼吸距离，保证气泡始终点得到 */
+const MARGIN = 6;
 
 export class CommentPins {
   private layer: HTMLElement;
@@ -118,10 +118,6 @@ export class CommentPins {
       border-radius: ${PIN_SIZE / 2}px ${PIN_SIZE / 2}px 2px ${PIN_SIZE / 2}px;
       background: var(--delab-accent, #32f08c);
       color: var(--delab-accent-contrast, #0b0b0c);
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11px;
-      font-weight: 700;
-      line-height: 1;
       display: none;
       align-items: center;
       justify-content: center;
@@ -130,6 +126,10 @@ export class CommentPins {
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
       transition: transform 0.12s ease, opacity 0.12s ease;
     `;
+    // 不再承载编号，用一个小圆点表示「这里有一条评论」
+    const dot = document.createElement('span');
+    dot.style.cssText = 'display: block; width: 6px; height: 6px; border-radius: 50%; background: currentColor;';
+    node.appendChild(dot);
     node.addEventListener('click', event => {
       event.preventDefault();
       event.stopPropagation();
@@ -141,7 +141,6 @@ export class CommentPins {
 
   private paint(record: PinRecord) {
     const { node, input } = record;
-    node.textContent = String(input.index);
     node.style.background = input.active
       ? 'var(--delab-accent, #32f08c)'
       : 'color-mix(in srgb, var(--delab-accent, #32f08c) 72%, #0b0b0c)';
@@ -185,7 +184,10 @@ export class CommentPins {
       }
 
       // 默认贴元素左上角，被占用时向左右 / 上下挪开，并避开标签与评论按钮
-      const base = { left: rect.left - PIN_SIZE / 2, top: rect.top - PIN_SIZE / 2 };
+      const base = {
+        left: clamp(rect.left - PIN_SIZE / 2, MARGIN, window.innerWidth - PIN_SIZE - MARGIN),
+        top: clamp(rect.top - PIN_SIZE / 2, MARGIN, window.innerHeight - PIN_SIZE - MARGIN),
+      };
       const position = this.findFreeSpot(base, placed, obstacles);
 
       record.node.style.display = 'flex';
@@ -195,7 +197,7 @@ export class CommentPins {
     });
   }
 
-  /** 从最近的候选位开始试，返回第一个不与已有气泡 / 标签 / 按钮重叠的位置 */
+  /** 从最近的候选位开始试，返回第一个不与已有气泡 / 标签 / 按钮重叠且留在视口内的位置 */
   private findFreeSpot(base: { left: number; top: number }, placed: Rect[], obstacles: Rect[]): Rect {
     const step = PIN_SIZE + 2;
 
@@ -203,11 +205,15 @@ export class CommentPins {
       const left = base.left + dx * step;
       const top = base.top + dy * step;
       const spot = { left, top, right: left + PIN_SIZE, bottom: top + PIN_SIZE };
+      // 挪出去就点不到了，跳过候选位
+      if (spot.left < MARGIN || spot.top < MARGIN ||
+          spot.right > window.innerWidth - MARGIN ||
+          spot.bottom > window.innerHeight - MARGIN) continue;
       const hit = [...placed, ...obstacles].some(rect => intersects(spot, rect));
       if (!hit) return spot;
     }
 
-    // 全都挤满时退回原位，保证仍能看到
+    // 全都挤满时退回原位（base 已夹在视口内），保证仍能看到
     return { left: base.left, top: base.top, right: base.left + PIN_SIZE, bottom: base.top + PIN_SIZE };
   }
 
@@ -287,6 +293,11 @@ const SPOT_ORDER: Array<[number, number]> = [
 
 function intersects(a: Rect, b: Rect): boolean {
   return a.left < b.right + 1 && a.right > b.left - 1 && a.top < b.bottom + 1 && a.bottom > b.top - 1;
+}
+
+/** 夹在 [min, max] 之间；视口比气泡还小时退化为 min */
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(value, Math.max(min, max)));
 }
 
 /** 与 describeElement 记录文案的规则保持一致，用于找回元素时比对 */

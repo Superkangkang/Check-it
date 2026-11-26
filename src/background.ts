@@ -3,6 +3,9 @@
 import type { CommentThread } from './comment-store';
 import { PROVIDERS, type SyncContext, type SyncResult, type SyncTarget } from './sync/providers';
 import { enabledTargets, readSyncState } from './sync/targets';
+import { initI18n, t } from './i18n';
+
+void initI18n();
 
 // --- 视口尺寸模拟（chrome.debugger + CDP，等价于 DevTools 设备工具栏） ---
 
@@ -139,7 +142,7 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: 'delab-inspect',
-      title: 'Inspect Lab 设备预览',
+      title: t('preview.tabTitle'),
       contexts: ['page'],
     });
   });
@@ -223,7 +226,7 @@ async function handleSyncComment(
     return {
       ok: false,
       code: 'no_target',
-      message: '未启用任何同步目标，请先在设置里添加',
+      message: t('toast.noTargets'),
       retryable: false,
     };
   }
@@ -242,14 +245,14 @@ async function handleSyncComment(
     return {
       ok: false,
       code: 'config_invalid',
-      message: Object.values(errors)[0] ?? '目标配置不完整',
+      message: Object.values(errors)[0] ?? t('toast.configIncomplete'),
       retryable: false,
     };
   }
 
   const values = provider.buildValues(target, thread, context ?? {});
   if (!values) {
-    return { ok: false, code: 'empty_comment', message: '评论内容为空，无法上报', retryable: false };
+    return { ok: false, code: 'empty_comment', message: t('toast.emptyComment'), retryable: false };
   }
   return provider.post(target, values);
 }
@@ -258,14 +261,14 @@ async function handleSyncComment(
 async function handleTestTarget(draft?: SyncTarget): Promise<SyncResult> {
   const provider = draft ? PROVIDERS[draft.providerId] : undefined;
   if (!draft || !provider) {
-    return { ok: false, code: 'no_target', message: '目标配置无效', retryable: false };
+    return { ok: false, code: 'no_target', message: t('toast.invalidTarget'), retryable: false };
   }
   const errors = provider.validate(draft);
   if (Object.keys(errors).length) {
     return {
       ok: false,
       code: 'config_invalid',
-      message: Object.values(errors)[0] ?? '配置不完整',
+      message: Object.values(errors)[0] ?? t('toast.notConfigured'),
       retryable: false,
     };
   }
@@ -322,7 +325,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({
           ok: false,
           code: 'internal',
-          message: '扩展后台处理失败，请重试',
+          message: t('toast.backgroundFailed'),
           retryable: true,
         } satisfies SyncResult);
       }

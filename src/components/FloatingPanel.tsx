@@ -13,7 +13,10 @@ import { StylePanel } from './StylePanel';
 import { CssPanel } from './CssPanel';
 import { CommentsView } from './CommentsView';
 import { InspectIcon } from './Icon';
+import { HairlineFigure, hasHairline } from './HairlineFigure';
+import trayFigure from '../hairline/tray';
 import { SettingsCenter } from './SettingsCenter';
+import { useI18n } from '../i18n';
 
 const DEFAULT_WIDTH = 360;
 const MIN_WIDTH = 280;
@@ -65,7 +68,8 @@ function initialPanelView(): PanelView {
 export function FloatingPanel({
   data, mode, view = 'style', comments = [], activeCommentId = null, syncingCommentIds = [],
   visible, onClose, onCommit, onReset, onResetAll,
-  onLocateComment, onToggleResolveComment, onSyncComment, onCopyAllComments, onPreviewCommentImage,
+  onLocateComment, onToggleResolveComment, onEditComment, onSyncComment,
+  syncingAllComments = false, onSyncAllComments, onCopyAllComments, onPreviewCommentImage,
   docked = false,
   showThemeToggle = true,
 }: {
@@ -84,7 +88,11 @@ export function FloatingPanel({
   onResetAll: () => void;
   onLocateComment?: (id: string) => void;
   onToggleResolveComment?: (thread: CommentThread) => void;
+  onEditComment?: (id: string, body: string) => void;
   onSyncComment?: (thread: CommentThread) => void;
+  /** 正在执行「同步全部」 */
+  syncingAllComments?: boolean;
+  onSyncAllComments?: () => void;
   onCopyAllComments?: () => void;
   onPreviewCommentImage?: (dataUrl: string) => void;
   /** 停靠在浏览器侧边栏时铺满容器，不再浮动 / 拖拽 */
@@ -92,6 +100,7 @@ export function FloatingPanel({
   /** 底部工具条是否显示明暗切换；工作区把它移到顶栏时为 false */
   showThemeToggle?: boolean;
 }) {
+  const { t } = useI18n();
   const [pos, setPos] = useState<PanelPosition>(defaultPosition);
   const [showAll, setShowAll] = useState(false);
   const [panelView, setPanelView] = useState<PanelView>(initialPanelView);
@@ -209,7 +218,10 @@ export function FloatingPanel({
             syncingIds={syncingCommentIds}
             onLocate={id => onLocateComment?.(id)}
             onToggleResolve={thread => onToggleResolveComment?.(thread)}
+            onEdit={(id, body) => onEditComment?.(id, body)}
             onSync={thread => onSyncComment?.(thread)}
+            syncingAll={syncingAllComments}
+            onSyncAll={() => onSyncAllComments?.()}
             onCopyAll={() => onCopyAllComments?.()}
             onPreview={dataUrl => onPreviewCommentImage?.(dataUrl)}
           />
@@ -217,12 +229,16 @@ export function FloatingPanel({
           <div style={{
             flex: '1 1 auto', display: 'flex', flexDirection: 'column',
             alignItems: 'center', justifyContent: 'center',
-            padding: '40px 0',
+            padding: '28px 0 40px',
             color: 'var(--delab-text-secondary, #aaa)', fontSize: 13,
-            gap: 10, userSelect: 'none',
+            gap: 14, userSelect: 'none',
           }}>
-            <InspectIcon size={36} />
-            <span>Click an element to measure</span>
+            {hasHairline() ? (
+              <HairlineFigure figure={trayFigure} label={t('workspace.emptyHint')} />
+            ) : (
+              <InspectIcon size={36} />
+            )}
+            <span>{t('workspace.emptyHint')}</span>
           </div>
         ) : data && (
           <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -305,6 +321,7 @@ export function FloatingPanel({
 }
 
 function ToggleBar({ showAll, onChange }: { showAll: boolean; onChange: (v: boolean) => void }) {
+  const { t } = useI18n();
   return (
     <div style={{
       padding: '6px 12px', borderTop: '1px solid var(--delab-border, #e5e5e5)',
@@ -320,7 +337,7 @@ function ToggleBar({ showAll, onChange }: { showAll: boolean; onChange: (v: bool
           onChange={e => onChange(e.target.checked)}
           style={{ accentColor: 'var(--delab-accent, #32f08c)' }}
         />
-        Show all
+        {t('panel.showAll')}
       </label>
     </div>
   );
@@ -353,6 +370,7 @@ function PanelFooter({
   showThemeToggle: boolean;
 }) {
   const { isDark, toggle } = useTheme();
+  const { t } = useI18n();
 
   return (
     <div style={{
@@ -372,7 +390,7 @@ function PanelFooter({
               onChange={e => onShowAllChange(e.target.checked)}
               style={{ accentColor: 'var(--delab-accent, #32f08c)' }}
             />
-            Show all
+            {t('panel.showAll')}
           </label>
         )}
       </div>
@@ -380,19 +398,19 @@ function PanelFooter({
         {modifiedCount > 0 && onResetAll && (
           <button
             onClick={onResetAll}
-            title="Revert all edits on this element"
+            title={t('panel.resetAllTitle')}
             style={{
               ...footerIconBtn, padding: '4px 8px', fontSize: 11,
               color: 'var(--delab-accent, #32f08c)',
             }}
           >
-            Reset {modifiedCount}
+            {t('panel.resetCount', { count: modifiedCount })}
           </button>
         )}
         {showThemeToggle && (
           <button
             onClick={toggle}
-            title="Toggle theme"
+            title={t('panel.toggleTheme')}
             style={footerIconBtn}
             onMouseEnter={e => { e.currentTarget.style.background = 'var(--delab-row-hover, rgba(0,0,0,0.045))'; }}
             onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}

@@ -3,6 +3,7 @@
 import { useTheme } from '../theme-context';
 import { SunIcon, MoonIcon, CloseIcon } from './Icon';
 import { SettingsMenu } from './SettingsMenu';
+import { useI18n } from '../i18n';
 
 interface HeaderProps {
   onClose: () => void;
@@ -41,6 +42,7 @@ function logoUrl(): string {
 
 export function Header({ onClose, onDragStart, modifiedCount = 0, onResetAll, onConfigureWecom }: HeaderProps) {
   const { isDark, toggle } = useTheme();
+  const { t } = useI18n();
 
   return (
     <div
@@ -71,23 +73,23 @@ export function Header({ onClose, onDragStart, modifiedCount = 0, onResetAll, on
         {modifiedCount > 0 && onResetAll && (
           <button
             onClick={onResetAll}
-            title="Revert all edits on this element"
+            title={t('panel.resetAllTitle')}
             style={{
               ...iconBtn, gap: 4, padding: '4px 8px', fontSize: 11,
               color: 'var(--delab-accent, #32f08c)',
             }}
           >
-            Reset {modifiedCount}
+            {t('panel.resetCount', { count: modifiedCount })}
           </button>
         )}
-        <button onClick={toggle} title="Toggle theme" style={iconBtn}
+        <button onClick={toggle} title={t('panel.toggleTheme')} style={iconBtn}
           onMouseEnter={e => { e.currentTarget.style.background = 'var(--delab-row-hover, rgba(0,0,0,0.045))'; }}
           onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
         >
           {isDark ? <SunIcon size={15} /> : <MoonIcon size={15} />}
         </button>
         {onConfigureWecom && <SettingsMenu onConfigure={onConfigureWecom} />}
-        <button onClick={onClose} title="Close" style={iconBtn}
+        <button onClick={onClose} title={t('common.close')} style={iconBtn}
           onMouseEnter={e => { e.currentTarget.style.background = 'var(--delab-row-hover, rgba(0,0,0,0.045))'; }}
           onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
         >

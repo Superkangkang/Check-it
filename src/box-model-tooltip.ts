@@ -2,6 +2,8 @@
 
 const GAP = 8;
 const HEIGHT = 22;
+/** 贴视口边缘时保留的呼吸距离 */
+const MARGIN = 6;
 
 export class GlassLabel {
   private el: HTMLElement | null = null;
@@ -51,11 +53,16 @@ export class GlassLabel {
     if (!this.el) return;
     this.target = target;
     this.el.textContent = target.tagName.toLowerCase();
-    this.place();
 
-    if (!this._visible) {
+    const first = !this._visible;
+    if (first) {
       this._visible = true;
       this.el.style.display = 'flex';
+    }
+    // 先显示再量宽度：夹视口边界时要知道真实尺寸
+    this.place();
+
+    if (first) {
       requestAnimationFrame(() => {
         if (this.el) this.el.style.opacity = '1';
       });
@@ -65,6 +72,12 @@ export class GlassLabel {
   /** 标签当前宽度，供评论按钮紧随其后 */
   width(): number {
     return this.el?.offsetWidth ?? 0;
+  }
+
+  /** 标签左边缘相对目标元素的偏移：标签被夹到视口内时，评论按钮跟着走 */
+  offsetX(target: Element): number {
+    if (!this.el) return 0;
+    return this.el.getBoundingClientRect().left - target.getBoundingClientRect().left;
   }
 
   hide() {
@@ -114,8 +127,27 @@ export class GlassLabel {
 
     const rect = target.getBoundingClientRect();
 
-    // 不做视口边界吸附：跟随元素一起滚出视口
-    el.style.left = `${Math.round(rect.left)}px`;
-    el.style.top = `${Math.round(rect.bottom + GAP)}px`;
+    // 元素整个滚出视口：跟随离开，不做边界吸附
+    if (rect.bottom <= 0 || rect.top >= window.innerHeight ||
+        rect.right <= 0 || rect.left >= window.innerWidth) {
+      el.style.left = `${Math.round(rect.left)}px`;
+      el.style.top = `${Math.round(rect.bottom + GAP)}px`;
+      return;
+    }
+
+    // 元素贴在视口边缘时，标签翻到上方 / 夹在视口内，避免看不见也点不到
+    const width = el.offsetWidth || 60;
+    const left = clamp(rect.left, MARGIN, window.innerWidth - width - MARGIN);
+    let top = rect.bottom + GAP;
+    if (top + HEIGHT > window.innerHeight - MARGIN) top = rect.top - HEIGHT - GAP;
+    top = clamp(top, MARGIN, window.innerHeight - HEIGHT - MARGIN);
+
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(top)}px`;
   }
+}
+
+/** 夹在 [min, max] 之间；视口比控件还小时退化为 min */
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(value, Math.max(min, max)));
 }

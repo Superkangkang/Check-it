@@ -22,7 +22,6 @@ function toConfig(target: SyncTarget): WecomConfig {
     fields: target.fields,
     includeSnapshot: target.includeSnapshot,
     stripQuery: target.stripQuery,
-    reporter: target.reporter,
     timeoutMs: target.timeoutMs,
   };
 }

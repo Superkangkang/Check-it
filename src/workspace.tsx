@@ -8,13 +8,14 @@ import { CommentThread, isVisibleThread, toMarkdown } from './comment-store';
 import { ThemeManager, SANS, MONO } from './theme';
 import { isValidValue } from './style-writer';
 import { injectFonts } from './fonts';
-import { SunIcon, MoonIcon } from './components/Icon';
 import { SettingsMenu } from './components/SettingsMenu';
 import { SettingsCenter } from './components/SettingsCenter';
+import { initI18n, useI18n, type MessageKey } from './i18n';
 import type { DomNode } from './panel-bridge';
 
 const themeManager = new ThemeManager();
 injectFonts();
+void initI18n();
 
 type Mode = 'inspect' | 'comment' | 'browse';
 
@@ -37,19 +38,19 @@ const EMPTY_PANEL: PanelState = {
 };
 
 const PRESETS = [
-  { label: '375 × 812', kind: '手机', width: 375, height: 812 },
-  { label: '390 × 844', kind: '手机', width: 390, height: 844 },
-  { label: '768 × 1024', kind: '平板', width: 768, height: 1024 },
-  { label: '1280 × 800', kind: '笔记本', width: 1280, height: 800 },
-  { label: '1440 × 900', kind: '桌面', width: 1440, height: 900 },
+  { label: '375 × 812', kindKey: 'workspace.preset.phone' as MessageKey, width: 375, height: 812 },
+  { label: '390 × 844', kindKey: 'workspace.preset.phone' as MessageKey, width: 390, height: 844 },
+  { label: '768 × 1024', kindKey: 'workspace.preset.tablet' as MessageKey, width: 768, height: 1024 },
+  { label: '1280 × 800', kindKey: 'workspace.preset.laptop' as MessageKey, width: 1280, height: 800 },
+  { label: '1440 × 900', kindKey: 'workspace.preset.desktop' as MessageKey, width: 1440, height: 900 },
 ];
 
-type ModeItem = { key: Mode; label: string; shortcut: string; icon: React.ReactNode };
+type ModeItem = { key: Mode; labelKey: MessageKey; shortcut: string; icon: React.ReactNode };
 
 const MODES: ModeItem[] = [
   {
     key: 'inspect',
-    label: '走查',
+    labelKey: 'workspace.modeInspect',
     shortcut: 'C',
     icon: (
       <svg width="16" height="16" viewBox="0 0 48 48" fill="none" stroke="currentColor"
@@ -61,7 +62,7 @@ const MODES: ModeItem[] = [
   },
   {
     key: 'comment',
-    label: '评论',
+    labelKey: 'workspace.modeComment',
     shortcut: 'M',
     icon: (
       <svg width="16" height="16" viewBox="0 0 48 48" fill="none" stroke="currentColor"
@@ -72,7 +73,7 @@ const MODES: ModeItem[] = [
   },
   {
     key: 'browse',
-    label: '浏览',
+    labelKey: 'workspace.modeBrowse',
     shortcut: 'A',
     icon: (
       <svg width="16" height="16" viewBox="0 0 48 48" fill="none" stroke="currentColor"
@@ -144,6 +145,7 @@ function SizeControl({
   fitSize: { width: number; height: number };
   onFit: () => void;
 }) {
+  const { t } = useI18n();
   const inputStyle: React.CSSProperties = {
     width: 0,
     minWidth: 0,
@@ -164,7 +166,7 @@ function SizeControl({
         ref={toggleRef}
         type="button"
         onClick={onToggle}
-        title="调整视口尺寸"
+        title={t('workspace.sizeTitle')}
         style={{
           appearance: 'none',
           cursor: 'pointer',
@@ -211,7 +213,7 @@ function SizeControl({
             fontSize: 10,
             color: 'var(--delab-text-tertiary, #8a8a90)',
           }}>
-            视口尺寸
+            {t('workspace.viewport')}
           </div>
 
           <button
@@ -233,7 +235,7 @@ function SizeControl({
               fontSize: 11,
             }}
           >
-            <span>适应画布</span>
+            <span>{t('workspace.fit')}</span>
             <span style={{ fontFamily: MONO, fontSize: 10, color: 'inherit' }}>
               {fitSize.width} × {fitSize.height}
             </span>
@@ -268,7 +270,7 @@ function SizeControl({
                   fontSize: 11,
                 }}
               >
-                <span>{preset.kind}</span>
+                <span>{t(preset.kindKey)}</span>
                 <span style={{ fontFamily: MONO, fontSize: 10, color: 'inherit' }}>{preset.label}</span>
               </button>
             );
@@ -285,7 +287,7 @@ function SizeControl({
               type="number"
               value={draftWidth}
               onChange={e => onDraftWidth(e.target.value)}
-              aria-label="视口宽度"
+              aria-label={t('workspace.width')}
               style={inputStyle}
             />
             <span style={{ fontSize: 10, color: 'var(--delab-text-tertiary, #8a8a90)' }}>×</span>
@@ -293,7 +295,7 @@ function SizeControl({
               type="number"
               value={draftHeight}
               onChange={e => onDraftHeight(e.target.value)}
-              aria-label="视口高度"
+              aria-label={t('workspace.height')}
               style={inputStyle}
             />
             <button
@@ -312,7 +314,7 @@ function SizeControl({
                 fontWeight: 600,
               }}
             >
-              应用
+              {t('common.apply')}
             </button>
           </div>
         </div>
@@ -330,14 +332,16 @@ function ModeButton({
   onClick: () => void;
 }) {
   const [hover, setHover] = useState(false);
+  const { t } = useI18n();
+  const label = t(item.labelKey);
   return (
     <button
       type="button"
       onClick={onClick}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
-      title={`${item.label} (${item.shortcut})`}
-      aria-label={`${item.label} (${item.shortcut})`}
+      title={`${label} (${item.shortcut})`}
+      aria-label={`${label} (${item.shortcut})`}
       aria-pressed={active}
       style={{
         appearance: 'none',
@@ -377,6 +381,7 @@ function DomTreeRow({
   onHover: (path: number[] | null) => void;
 }) {
   const [hover, setHover] = useState(false);
+  const { t } = useI18n();
   const key = node.path.join('/');
   const open = expanded.has(key);
   const hasChildren = Boolean(node.children && node.children.length);
@@ -410,7 +415,7 @@ function DomTreeRow({
             event.stopPropagation();
             if (hasChildren) onToggle(key);
           }}
-          aria-label={open ? '收起' : '展开'}
+          aria-label={open ? t('workspace.collapse') : t('workspace.expand')}
           style={{
             appearance: 'none',
             border: 'none',
@@ -488,6 +493,7 @@ function DomTreeRow({
 
 function WorkspaceApp() {
   const params = useMemo(readParams, []);
+  const { t } = useI18n();
   const [size, setSize] = useState({ width: params.width, height: params.height });
   const [fitCanvas, setFitCanvas] = useState(params.fit);
   const [url, setUrl] = useState(params.url);
@@ -498,13 +504,13 @@ function WorkspaceApp() {
   const [domSelected, setDomSelected] = useState<string | null>(null);
   const [panelWidth, setPanelWidth] = useState(360);
   const [mode, setMode] = useState<Mode>('inspect');
-  const [theme, setTheme] = useState(themeManager.getTheme());
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [blocked, setBlocked] = useState(false);
   const [panel, setPanel] = useState<PanelState>(EMPTY_PANEL);
   const [comments, setComments] = useState<CommentThread[]>([]);
   const [syncingIds, setSyncingIds] = useState<string[]>([]);
+  const [syncingAll, setSyncingAll] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -535,7 +541,7 @@ function WorkspaceApp() {
     const next = urlDraft.trim();
     if (!next || next === url) return;
     if (!/^https:\/\//i.test(next)) {
-      showToast('请输入 https 开头的链接');
+      showToast(t('workspace.httpOnly'));
       return;
     }
     setUrlDraft(next);
@@ -602,6 +608,7 @@ function WorkspaceApp() {
       if (message.type === 'PANEL_COMMENTS') {
         setComments((message.comments as CommentThread[]) ?? []);
         setSyncingIds(Array.isArray(message.syncingIds) ? message.syncingIds as string[] : []);
+        setSyncingAll(message.syncingAll === true);
         setPanel(prev => ({
           ...prev,
           activeCommentId: (message.activeCommentId as string | null) ?? null,
@@ -833,11 +840,6 @@ function WorkspaceApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const toggleTheme = () => {
-    themeManager.toggle();
-    setTheme(themeManager.getTheme());
-  };
-
   const applyPreset = (width: number, height: number) => {
     setFitCanvas(false);
     setSize({ width, height });
@@ -889,14 +891,14 @@ function WorkspaceApp() {
   const copyAll = async () => {
     const visible = comments.filter(isVisibleThread);
     if (!visible.length) {
-      showToast('没有可复制的评论');
+      showToast(t('workspace.noComments'));
       return;
     }
     try {
       await writeClipboard(toMarkdown(comments, panel.url || url));
-      showToast(`已复制 ${visible.length} 条评论，粘贴给 AI 即可`);
+      showToast(t('workspace.copiedComments', { count: visible.length }));
     } catch {
-      showToast('复制失败，请再点一次');
+      showToast(t('workspace.copyFailed'));
     }
   };
 
@@ -1005,45 +1007,6 @@ function WorkspaceApp() {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, marginLeft: 'auto' }}>
           <SettingsMenu onConfigure={() => setSettingsOpen(true)} />
-          <button
-            type="button"
-            onClick={toggleTheme}
-            title={theme === 'dark' ? '切换到亮色模式' : '切换到暗色模式'}
-            style={{
-              appearance: 'none',
-              cursor: 'pointer',
-              position: 'relative',
-              width: 42,
-              height: 28,
-              boxSizing: 'border-box',
-              padding: 0,
-              flexShrink: 0,
-              borderRadius: 999,
-              border: '1px solid var(--delab-border, rgba(0,0,0,0.08))',
-              background: 'var(--delab-field-bg, #ffffff)',
-              transition: 'background 0.15s ease',
-            }}
-          >
-            <span style={{
-              position: 'absolute',
-              top: 3,
-              left: theme === 'dark' ? 16 : 4,
-              width: 20,
-              height: 20,
-              boxSizing: 'border-box',
-              borderRadius: 999,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: 'var(--delab-bg, #f5f5f6)',
-              border: '1px solid var(--delab-border, rgba(0,0,0,0.08))',
-              color: 'var(--delab-text-secondary, #57575e)',
-              boxShadow: '0 1px 2px rgba(0,0,0,0.18)',
-              transition: 'left 0.15s ease',
-            }}>
-              {theme === 'dark' ? <MoonIcon size={10} /> : <SunIcon size={10} />}
-            </span>
-          </button>
         </div>
       </header>
 
@@ -1072,9 +1035,9 @@ function WorkspaceApp() {
                 }
               }}
               spellCheck={false}
-              aria-label="预览页面链接"
-              title="粘贴链接后按回车加载"
-              placeholder="粘贴页面链接，回车加载"
+              aria-label={t('workspace.linkAria')}
+              title={t('workspace.linkTitle')}
+              placeholder={t('workspace.linkPlaceholder')}
               style={{
                 width: '100%',
                 height: 28,
@@ -1099,11 +1062,11 @@ function WorkspaceApp() {
             padding: '0 12px',
             margin: '10px 0 8px',
           }}>
-            <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: '-0.01em' }}>DOM</span>
+            <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: '-0.01em' }}>{t('workspace.domTree')}</span>
             <button
               type="button"
               onClick={() => sendCommand('refreshDom')}
-              title="刷新 DOM 结构"
+              title={t('workspace.refreshDom')}
               style={{ ...iconBtn, marginLeft: 'auto' }}
             >
               <svg width="12" height="12" viewBox="0 0 48 48" fill="none" stroke="currentColor"
@@ -1135,7 +1098,7 @@ function WorkspaceApp() {
                 fontSize: 11,
                 color: 'var(--delab-text-tertiary, #8a8a90)',
               }}>
-                等待页面加载…
+                {t('workspace.waitingPage')}
               </div>
             )}
           </div>
@@ -1211,7 +1174,7 @@ function WorkspaceApp() {
                 <iframe
                   ref={iframeRef}
                   src={url || 'about:blank'}
-                  title="设备预览"
+                  title={t('workspace.preview')}
                   // 站点若检测到自己被嵌入，可能会用 top.location / top.close() 把工作区跳走或关掉；
                   // 沙箱禁用顶层跳转，但保留脚本、同源、表单等能力，不影响走查
                   sandbox={FRAME_SANDBOX}
@@ -1232,7 +1195,7 @@ function WorkspaceApp() {
                   fontSize: 12,
                   borderRadius: 8,
                 }}>
-                  正在加载页面…
+                  {t('workspace.loadingPage')}
                 </div>
               )}
 
@@ -1256,14 +1219,14 @@ function WorkspaceApp() {
                     boxShadow: 'var(--delab-shadow, 0 8px 24px rgba(0,0,0,0.18))',
                     textAlign: 'center',
                   }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>该页面仍无法嵌入预览</div>
+                    <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{t('workspace.embedFailTitle')}</div>
                     <div style={{
                       fontSize: 11,
                       lineHeight: 1.6,
                       color: 'var(--delab-text-secondary, #57575e)',
                       marginBottom: 12,
                     }}>
-                      可能由 meta CSP 或浏览器策略限制。可以改用调试器视口模式，或直接关闭工作区。
+                      {t('workspace.embedFailDesc')}
                     </div>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
                       <button
@@ -1281,7 +1244,7 @@ function WorkspaceApp() {
                           fontWeight: 600,
                         }}
                       >
-                        用调试器视口打开
+                        {t('workspace.openDebugger')}
                       </button>
                       <button
                         type="button"
@@ -1297,7 +1260,7 @@ function WorkspaceApp() {
                           fontSize: 11,
                         }}
                       >
-                        关闭
+                        {t('common.close')}
                       </button>
                     </div>
                   </div>
@@ -1344,6 +1307,7 @@ function WorkspaceApp() {
               comments={comments}
               activeCommentId={panel.activeCommentId}
               syncingCommentIds={syncingIds}
+              syncingAllComments={syncingAll}
               onClose={() => {}}
               onCommit={(prop, value) => {
                 if (!isValidValue(prop, value)) return false;
@@ -1354,7 +1318,9 @@ function WorkspaceApp() {
               onResetAll={() => sendCommand('resetAll')}
               onLocateComment={id => sendCommand('locateComment', { id })}
               onToggleResolveComment={thread => sendCommand('toggleResolve', { id: thread.id })}
+              onEditComment={(id, body) => sendCommand('editComment', { id, body })}
               onSyncComment={thread => sendCommand('syncComment', { id: thread.id })}
+              onSyncAllComments={() => sendCommand('syncAllComments')}
               onCopyAllComments={() => { void copyAll(); }}
               onPreviewCommentImage={dataUrl => setPreview(dataUrl)}
             />
@@ -1369,9 +1335,9 @@ function WorkspaceApp() {
               padding: 24,
               textAlign: 'center',
             }}>
-              <div style={{ fontSize: 12, fontWeight: 600 }}>浏览器模式</div>
+              <div style={{ fontSize: 12, fontWeight: 600 }}>{t('workspace.browseTitle')}</div>
               <div style={{ fontSize: 11, lineHeight: 1.6, color: 'var(--delab-text-secondary, #57575e)' }}>
-                页面保持可交互，切回「走查」即可选择元素
+                {t('workspace.browseDesc')}
               </div>
             </div>
           ) : (
@@ -1385,7 +1351,7 @@ function WorkspaceApp() {
               fontSize: 11,
               textAlign: 'center',
             }}>
-              {blocked ? '页面未嵌入，无法读取样式' : '正在连接页面…'}
+              {blocked ? t('workspace.noStyles') : t('workspace.connecting')}
             </div>
           )}
         </aside>
@@ -1402,7 +1368,7 @@ function WorkspaceApp() {
             padding: 16, background: 'rgba(0, 0, 0, 0.82)', cursor: 'zoom-out',
           }}
         >
-          <img src={preview} alt="评论截图" style={{ maxWidth: '100%', maxHeight: '100%', borderRadius: 8 }} />
+          <img src={preview} alt={t('workspace.commentImage')} style={{ maxWidth: '100%', maxHeight: '100%', borderRadius: 8 }} />
         </div>
       )}
 

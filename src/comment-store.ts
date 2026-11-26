@@ -2,6 +2,7 @@
 
 import { ElementIdentity } from './element-identity';
 import type { SyncReport } from './sync/providers/types';
+import { t } from './i18n';
 
 export interface CommentThread {
   id: string;
@@ -112,13 +113,13 @@ export function toMarkdown(threads: CommentThread[], pageUrl: string): string {
   const list = threads.filter(isVisibleThread);
 
   const lines: string[] = [
-    '# Inspect Lab 走查评论',
+    t('markdown.title'),
     '',
-    `页面：${pageUrl}`,
-    `导出时间：${formatTime(Date.now())}`,
-    `评论数量：${list.length} 条（未解决）`,
+    t('markdown.page', { url: pageUrl }),
+    t('markdown.exportedAt', { time: formatTime(Date.now()) }),
+    t('markdown.count', { count: list.length }),
     '',
-    '请按下述元素定位修改源码；每条评论都附有选择器、DOM 路径与组件信息。',
+    t('markdown.instruction'),
     '',
     '---',
   ];
@@ -131,18 +132,18 @@ export function toMarkdown(threads: CommentThread[], pageUrl: string): string {
     lines.push('');
     lines.push(`## ${index + 1}. ${title}${identity.text ? `「${identity.text}」` : ''}`);
     lines.push('');
-    lines.push(`- 选择器：\`${identity.selector}\``);
+    lines.push(`- ${t('markdown.selector', { selector: identity.selector })}`);
     if (identity.path && identity.path !== identity.selector) {
-      lines.push(`- DOM 路径：\`${identity.path}\``);
+      lines.push(`- ${t('markdown.domPath', { path: identity.path })}`);
     }
     if (identity.component) {
       lines.push(
         identity.source
-          ? `- React 组件：\`${identity.component}\` — \`${identity.source}\``
-          : `- React 组件：\`${identity.component}\``
+          ? `- ${t('markdown.componentSource', { component: identity.component, source: identity.source })}`
+          : `- ${t('markdown.component', { component: identity.component })}`
       );
     }
-    lines.push(`- 评论：${thread.body}`);
+    lines.push(`- ${t('markdown.comment', { body: thread.body })}`);
   });
 
   lines.push('');

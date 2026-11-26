@@ -1,5 +1,7 @@
 // DeLab Lightbox — 评论截图大图预览
 
+import { t } from './i18n';
+
 const STYLE = `
   #delab-lightbox {
     position: fixed;
@@ -57,7 +59,7 @@ export class Lightbox {
     this.el = document.createElement('div');
     this.el.id = 'delab-lightbox';
     this.el.innerHTML = `
-      <button type="button" title="关闭">
+      <button type="button" title="${t('overlay.close')}">
         <svg width="14" height="14" viewBox="0 0 48 48" fill="none" stroke="currentColor"
           stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M38 10L10 38"/><path d="M10 10L38 38"/>

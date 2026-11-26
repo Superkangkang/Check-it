@@ -2,6 +2,7 @@
 
 import { WECOM_CONFIG_KEY, normalizeConfig } from '../wecom-sync';
 import { PROVIDERS, type SyncProviderId, type SyncTarget } from './providers';
+import { t } from '../i18n';
 
 export const SYNC_STATE_KEY = 'delab-sync-targets';
 
@@ -26,13 +27,12 @@ export function createTarget(providerId: SyncProviderId): SyncTarget {
   return {
     id: newTargetId(),
     providerId,
-    name: providerId === 'wecom' ? '企业微信表格' : provider.label,
+    name: providerId === 'wecom' ? t('sync.defaultWecomName') : provider.label,
     enabled: true,
     webhookUrl: '',
     fields: {},
     includeSnapshot: true,
     stripQuery: true,
-    reporter: '',
     timeoutMs: 10000,
     createdAt: now,
     updatedAt: now,
@@ -64,7 +64,6 @@ function normalizeTarget(raw: unknown): SyncTarget | null {
     fields,
     includeSnapshot: typeof source.includeSnapshot === 'boolean' ? source.includeSnapshot : true,
     stripQuery: typeof source.stripQuery === 'boolean' ? source.stripQuery : true,
-    reporter: typeof source.reporter === 'string' ? source.reporter.trim() : '',
     timeoutMs: typeof source.timeoutMs === 'number' && Number.isFinite(source.timeoutMs)
       ? clamp(Math.round(source.timeoutMs), 3000, 30000)
       : 10000,
@@ -96,13 +95,12 @@ async function migrateLegacyConfig(): Promise<SyncState> {
     const config = normalizeConfig(raw);
     const target: SyncTarget = {
       ...createTarget('wecom'),
-      name: '企业微信表格',
+      name: t('sync.defaultWecomName'),
       enabled: config.enabled,
       webhookUrl: config.webhookUrl,
       fields: config.fields as Record<string, string>,
       includeSnapshot: config.includeSnapshot,
       stripQuery: config.stripQuery,
-      reporter: config.reporter,
       timeoutMs: config.timeoutMs,
     };
     await chrome.storage.local.remove(WECOM_CONFIG_KEY).catch(() => {});

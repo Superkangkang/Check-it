@@ -1,6 +1,7 @@
 // DeLab Element Info - React component
 
 import { MONO } from '../theme-context';
+import { useI18n } from '../i18n';
 
 interface ElementInfoProps {
   tagName: string;
@@ -17,7 +18,9 @@ export type PanelView = 'design' | 'css';
 export function ElementInfo({ tagName, id, classes, visible, view, onViewChange }: ElementInfoProps) {
   if (!visible) return null;
 
-  const clsList = classes.trim().split(/\s+/).filter(Boolean);
+  // SVG 元素的 className 是 SVGAnimatedString，消息序列化后可能变成对象，这里兜底
+  const classText = typeof classes === 'string' ? classes : '';
+  const clsList = classText.trim().split(/\s+/).filter(Boolean);
   // 悬浮时用 title 展示完整标识，行内只保留一行
   const fullText = `${tagName}${id ? `#${id}` : ''}${clsList.map(cls => `.${cls}`).join('')}`;
 
@@ -65,9 +68,10 @@ export function ElementInfo({ tagName, id, classes, visible, view, onViewChange 
 
 /** 设计 / CSS 视图切换：元素标识行右侧的小分段按钮 */
 function ViewToggle({ view, onChange }: { view: PanelView; onChange: (view: PanelView) => void }) {
+  const { t } = useI18n();
   const items: Array<{ value: PanelView; label: string; title: string }> = [
-    { value: 'design', label: '设计', title: '设计面板' },
-    { value: 'css', label: 'CSS', title: 'CSS 属性列表' },
+    { value: 'design', label: t('element.design'), title: t('element.designTitle') },
+    { value: 'css', label: t('element.css'), title: t('element.cssTitle') },
   ];
 
   return (

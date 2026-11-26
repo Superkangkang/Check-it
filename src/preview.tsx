@@ -10,10 +10,15 @@ import { StyleExtractor, countModifiedControls } from './style-extractor';
 import { EditSession } from './edit-session';
 import { CommentPopover } from './comment-popover';
 import { CommentButton } from './comment-button';
+import { CommentPins } from './comment-pins';
+import { GlassLabel } from './box-model-tooltip';
 import { BoxModelOverlay } from './box-model-overlay';
 import { PointerCursor } from './pointer';
 import { CommentThread, toMarkdown } from './comment-store';
-import { describeElement } from './element-identity';
+import { describeElement, resolveElement } from './element-identity';
+import { initI18n } from './i18n';
+
+void initI18n();
 
 const extractor = new StyleExtractor();
 
@@ -40,7 +45,7 @@ function payloadFor(target: Element, session: EditSession | null): PanelData {
   return {
     tagName: target.tagName.toLowerCase(),
     id: target.id || '',
-    classes: (target as HTMLElement).className || '',
+    classes: target.getAttribute('class') ?? '',
     groups,
     boxModel: extractor.getBoxModel(target),
     // 按面板展示的独立控件计数，而不是 css 属性记录数
@@ -64,11 +69,22 @@ function App() {
 
   const popoverRef = useRef<CommentPopover | null>(null);
   const buttonRef = useRef<CommentButton | null>(null);
+  const pinsRef = useRef<CommentPins | null>(null);
+  const labelRef = useRef<GlassLabel | null>(null);
   const overlayRef = useRef<BoxModelOverlay | null>(null);
 
   const refresh = (el: Element = targets[index]) => {
     setData(payloadFor(el, sessionOf(el)));
     overlayRef.current?.show(el);
+  };
+
+  /** 元素标签 + 评论按钮：与插件一致，标签被夹进视口时按钮跟着标签走 */
+  const showChrome = (el: Element | null) => {
+    if (!el) return;
+    const label = labelRef.current;
+    label?.show(el);
+    const offset = (label?.offsetX(el) ?? 0) + (label?.width() ?? 0) + 6;
+    buttonRef.current?.show(el, offset);
   };
 
   // 盒子模型浮层：预览页常驻显示，方便对照虚线颜色
@@ -99,6 +115,14 @@ function App() {
     });
     buttonRef.current = button;
 
+    // 评论气泡：点开已有评论，行为与插件一致
+    const pins = new CommentPins(host.getRoot());
+    pinsRef.current = pins;
+
+    // 元素标签：贴在选中元素下方
+    const label = new GlassLabel(host.getRoot());
+    labelRef.current = label;
+
     const popover = new CommentPopover(host.getRoot(), {
       onSubmit: body => {
         const el = selectedRef.current;
@@ -114,13 +138,19 @@ function App() {
         };
         setThreads(prev => [...prev, thread]);
         popover.close();
-        button.show(el);
+        showChrome(el);
       },
       onToggleResolve: thread => {
         setThreads(prev => prev.map(item => (
           item.id === thread.id ? { ...item, resolved: !item.resolved } : item
         )));
         popover.close();
+      },
+      onEdit: (thread, body) => {
+        const next = { ...thread, body };
+        setThreads(prev => prev.map(item => (item.id === thread.id ? next : item)));
+        const el = resolveElement(thread.identity);
+        if (el) popover.openThread(el, next);
       },
       // 预览页不连企微，只演示交互，不发出请求
       onSync: () => {},
@@ -130,7 +160,7 @@ function App() {
       onCopyAll: () => { void navigator.clipboard?.writeText(toMarkdown(threadsRef.current, location.href)); },
       onDismiss: () => {
         const el = selectedRef.current;
-        if (el) button.show(el);
+        if (el) showChrome(el);
       },
     });
     popoverRef.current = popover;
@@ -138,12 +168,37 @@ function App() {
     return () => {
       popover.destroy();
       button.destroy();
+      pins.destroy();
+      label.destroy();
       pointer.destroy();
       popoverRef.current = null;
       buttonRef.current = null;
+      pinsRef.current = null;
+      labelRef.current = null;
       cursorStyle.remove();
     };
   }, []);
+
+  // 评论增删改后重绘页面气泡
+  useEffect(() => {
+    pinsRef.current?.render(
+      threads
+        .filter(thread => !thread.resolved)
+        .map(thread => ({
+          id: thread.id,
+          identity: thread.identity,
+          active: false,
+          onClick: (id: string) => {
+            const item = threadsRef.current.find(entry => entry.id === id);
+            if (!item) return;
+            const el = resolveElement(item.identity);
+            if (!el) return;
+            buttonRef.current?.hide();
+            popoverRef.current?.openThread(el, item);
+          },
+        }))
+    );
+  }, [threads]);
 
   // 预览页没有插件的快捷键逻辑，单独补一个 Esc 关闭弹层
   useEffect(() => {
@@ -151,7 +206,8 @@ function App() {
       if (e.key !== 'Escape') return;
       if (!popoverRef.current?.isOpen()) return;
       popoverRef.current.close();
-      buttonRef.current?.show(selectedRef.current);
+      buttonRef.current?.hide();
+      showChrome(selectedRef.current);
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
@@ -159,7 +215,7 @@ function App() {
 
   // 切换 mock 元素时把评论按钮和盒子模型浮层挂到当前元素
   useEffect(() => {
-    buttonRef.current?.show(targets[index]);
+    showChrome(targets[index]);
     overlayRef.current?.show(targets[index]);
   }, [index, targets]);
 

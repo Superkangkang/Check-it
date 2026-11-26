@@ -5,6 +5,7 @@ import { SizeMode } from '../style-extractor';
 import { fieldShell, fieldInput, fieldAffix, splitUnit, formatNumber } from './field-base';
 import { MenuPanel } from './Dropdown';
 import { FieldGlyph } from './Icon';
+import { useI18n, type MessageKey } from '../i18n';
 
 interface LayoutControlsProps {
   display: string;
@@ -25,16 +26,16 @@ interface LayoutControlsProps {
 }
 
 /** display 由分组标题右侧的选择器负责，这里只保留 flex / grid 的布局控件 */
-const DIRECTIONS: Array<{ value: string; icon: ReactNode; label: string }> = [
+const DIRECTIONS: Array<{ value: string; icon: ReactNode; labelKey: MessageKey }> = [
   {
     value: 'row',
     icon: (<><rect x="9" y="9" width="12" height="30" rx="4" /><rect x="27" y="9" width="12" height="30" rx="4" /></>),
-    label: '横向排列',
+    labelKey: 'panel.row',
   },
   {
     value: 'column',
     icon: (<><rect x="9" y="9" width="30" height="12" rx="4" /><rect x="9" y="27" width="30" height="12" rx="4" /></>),
-    label: '纵向排列',
+    labelKey: 'panel.column',
   },
 ];
 
@@ -72,6 +73,7 @@ export function LayoutControls({
   display, direction, wrap, justify, align, gap,
   width, height, widthMode, heightMode, widthParent, heightParent, onCommit,
 }: LayoutControlsProps) {
+  const { t, locale } = useI18n();
   const isFlex = /inline-flex|^flex$/.test(display.trim());
   const isGrid = /inline-grid|^grid$/.test(display.trim());
   const managed = isFlex || isGrid;
@@ -119,7 +121,7 @@ export function LayoutControls({
       {managed && (
         <div style={{ display: 'flex', alignItems: 'stretch', gap: 8 }}>
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-            <span style={labelStyle}>alignment</span>
+            <span style={labelStyle}>{t('panel.alignLabel')}</span>
             {/* 线框包裹九宫格：宽度撑满左列，高度与右列（direction + gap）对齐 */}
             <div style={{
               flex: 1, minHeight: 0,
@@ -136,12 +138,18 @@ export function LayoutControls({
                 // 一排三个块正好表示元素被撑开分布
                 const distributed = autoGap && (isColumn ? c === col : r === row);
                 const filled = strong || weak || distributed;
-                const label = `${['上', '居中', '下'][r]}${['左', '中', '右'][c]}`;
+                const rowWord = [t('panel.top'), t('panel.center'), t('panel.bottom')][r];
+                const colWord = [t('panel.left'), t('panel.center'), t('panel.right')][c];
+                const label = locale === 'zh-CN' ? `${rowWord}${colWord}` : `${rowWord} ${colWord}`;
                 return (
                   <button
                     key={`${r}-${c}`}
                     type="button"
-                    title={autoGap ? `${isColumn ? '左右' : '上下'}对齐：${label.slice(-1)}` : label}
+                    title={autoGap
+                      ? t(isColumn ? 'panel.alignTitleH' : 'panel.alignTitleV', {
+                          value: locale === 'zh-CN' ? label.slice(-1) : label,
+                        })
+                      : label}
                     aria-label={label}
                     onClick={() => {
                       // 分布态下主轴已被 space-between 占用，只能调交叉轴
@@ -175,7 +183,7 @@ export function LayoutControls({
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
             {isFlex && (
               <div>
-                <span style={labelStyle}>direction</span>
+                <span style={labelStyle}>{t('panel.directionLabel')}</span>
                 <div style={{
                   display: 'flex', gap: 2, padding: 2, borderRadius: 8,
                   background: 'var(--delab-sel, rgba(0, 0, 0, 0.07))',
@@ -186,8 +194,8 @@ export function LayoutControls({
                       <button
                         key={item.value}
                         type="button"
-                        title={item.label}
-                        aria-label={item.label}
+                        title={t(item.labelKey)}
+                        aria-label={t(item.labelKey)}
                         onClick={() => setDirection(item.value)}
                         style={{
                           flex: 1, height: 24, padding: 0,
@@ -208,8 +216,8 @@ export function LayoutControls({
                   {/* 换行开关，对应 Figma 自动布局方向里的「换行」 */}
                   <button
                     type="button"
-                    title={wrapped ? '取消换行' : '换行'}
-                    aria-label={wrapped ? '取消换行' : '换行'}
+                    title={wrapped ? t('panel.unwrap') : t('panel.wrap')}
+                    aria-label={wrapped ? t('panel.unwrap') : t('panel.wrap')}
                     onClick={() => onCommit('flex-wrap', wrapped ? 'nowrap' : 'wrap')}
                     style={{
                       flex: 1, height: 24, padding: 0,
@@ -243,6 +251,7 @@ function GapField({ gap, auto, onCommit }: {
   auto: boolean;
   onCommit: (prop: string, value: string) => boolean;
 }) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [hover, setHover] = useState(false);
@@ -268,7 +277,7 @@ function GapField({ gap, auto, onCommit }: {
 
   return (
     <>
-      <span style={labelStyle}>gap</span>
+      <span style={labelStyle}>{t('panel.gapLabel')}</span>
       <div
         style={{ display: 'flex' }}
         onMouseEnter={() => setHover(true)}
@@ -292,7 +301,7 @@ function GapField({ gap, auto, onCommit }: {
           {suffix && <span style={fieldAffix}>{suffix}</span>}
           <button
             type="button"
-            title={auto ? '改为固定间距' : '自动撑开（space-between）'}
+            title={auto ? t('panel.gapFixed') : t('panel.gapAuto')}
             onClick={() => {
               setDraft(null);
               onCommit('justify-content', auto ? 'flex-start' : 'space-between');
@@ -306,16 +315,13 @@ function GapField({ gap, auto, onCommit }: {
               transition: 'background 0.12s ease, color 0.12s ease',
             }}
           >
-            Auto
+            {t('panel.auto')}
           </button>
         </div>
       </div>
     </>
   );
 }
-
-const SIZE_LABEL: Record<'width' | 'height', string> = { width: '宽', height: '高' };
-const SIZE_MODE_TEXT: Record<SizeMode, string> = { fixed: '固定', hug: '适应', fill: '填充' };
 
 /**
  * 宽 / 高输入：数值 + 右侧尺寸模式（对应 Figma 的 Fixed / Hug / Fill）
@@ -329,6 +335,7 @@ function SizeRow({ axis, parent, value, mode, onCommit }: {
   mode: SizeMode;
   onCommit: (prop: string, value: string) => boolean;
 }) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [hover, setHover] = useState(false);
@@ -399,10 +406,22 @@ function SizeRow({ axis, parent, value, mode, onCommit }: {
   };
 
   const items = [
-    { value: 'fixed' as SizeMode, label: `${axis === 'width' ? '固定宽度' : '固定高度'}（${formatNumber(number)}）` },
-    { value: 'hug' as SizeMode, label: '适应内容' },
-    { value: 'fill' as SizeMode, label: '填充容器' },
+    {
+      value: 'fixed' as SizeMode,
+      label: t(axis === 'width' ? 'panel.fixedWidth' : 'panel.fixedHeight', {
+        value: formatNumber(number),
+      }),
+    },
+    { value: 'hug' as SizeMode, label: t('panel.hugContent') },
+    { value: 'fill' as SizeMode, label: t('panel.fillContainer') },
   ];
+
+  const axisLabel = t(axis === 'width' ? 'panel.width' : 'panel.height');
+  const modeText = {
+    fixed: t('panel.sizeFixed'),
+    hug: t('panel.sizeHug'),
+    fill: t('panel.sizeFill'),
+  }[mode];
 
   return (
     <div
@@ -410,8 +429,8 @@ function SizeRow({ axis, parent, value, mode, onCommit }: {
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
-      <span style={fieldAffix} title={SIZE_LABEL[axis]}>
-        <FieldGlyph name={axis === 'width' ? 'width' : 'height'} title={SIZE_LABEL[axis]} />
+      <span style={fieldAffix} title={axisLabel}>
+        <FieldGlyph name={axis === 'width' ? 'width' : 'height'} title={axisLabel} />
       </span>
       <input
         value={draft ?? formatNumber(number)}
@@ -430,7 +449,7 @@ function SizeRow({ axis, parent, value, mode, onCommit }: {
       <button
         ref={btnRef}
         type="button"
-        title="尺寸模式"
+        title={t('panel.sizeMode')}
         onClick={() => (menu ? setMenu(null) : openMenu())}
         style={{
           flexShrink: 0, height: 22, padding: '0 4px',
@@ -440,7 +459,7 @@ function SizeRow({ axis, parent, value, mode, onCommit }: {
           color: 'var(--delab-text-secondary, #57575e)',
         }}
       >
-        {SIZE_MODE_TEXT[mode]}
+        {modeText}
         <svg width="10" height="10" viewBox="0 0 48 48" fill="none" stroke="currentColor"
           strokeWidth={3.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M14 20L24 30L34 20" />

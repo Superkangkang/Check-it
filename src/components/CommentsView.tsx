@@ -1,8 +1,10 @@
 // DeLab Comments View — 面板内的站点级评论列表
 
+import { useState } from 'react';
 import { isVisibleThread, type CommentThread } from '../comment-store';
 import { MONO } from '../theme-context';
-import { CircleCheckIcon, CloudUploadIcon } from './Icon';
+import { CircleCheckIcon, CloudUploadIcon, PencilIcon } from './Icon';
+import { useI18n } from '../i18n';
 
 interface CommentsViewProps {
   comments: CommentThread[];
@@ -13,18 +15,43 @@ interface CommentsViewProps {
   onLocate: (id: string) => void;
   /** 标记已解决：解决后该评论从列表中移除 */
   onToggleResolve: (thread: CommentThread) => void;
+  /** 改写一条评论的正文 */
+  onEdit: (id: string, body: string) => void;
   /** 同步到企微智能表格 */
   onSync: (thread: CommentThread) => void;
+  /** 正在执行「同步全部」 */
+  syncingAll?: boolean;
+  /** 一次性上报所有还没同步的评论 */
+  onSyncAll?: () => void;
   onCopyAll: () => void;
   /** 点击缩略图查看大图 */
   onPreview: (dataUrl: string) => void;
 }
 
 export function CommentsView({
-  comments, activeId, syncingIds, onLocate, onToggleResolve, onSync, onCopyAll, onPreview,
+  comments, activeId, syncingIds, onLocate, onToggleResolve, onEdit, onSync,
+  syncingAll = false, onSyncAll, onCopyAll, onPreview,
 }: CommentsViewProps) {
+  const { t } = useI18n();
   // 已解决的评论不再展示（清除 = 已解决）
   const visible = comments.filter(isVisibleThread);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+
+  const startEdit = (thread: CommentThread) => {
+    setEditingId(thread.id);
+    setDraft(thread.body);
+  };
+
+  const cancelEdit = () => setEditingId(null);
+
+  const commitEdit = () => {
+    if (!editingId) return;
+    const body = draft.trim();
+    if (!body) return;
+    onEdit(editingId, body);
+    setEditingId(null);
+  };
 
   return (
     <div className="delab-cm">
@@ -72,6 +99,28 @@ export function CommentsView({
         }
         .delab-cm-copy:hover { opacity: 0.85; }
         .delab-cm-copy:disabled { opacity: 0.4; cursor: default; }
+        /* 同步全部：次级按钮，和单条同步的云图标同款 */
+        .delab-cm-sync-all {
+          appearance: none;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          padding: 5px 9px;
+          border-radius: 6px;
+          border: 1px solid var(--delab-border, rgba(0, 0, 0, 0.08));
+          background: transparent;
+          color: var(--delab-text-secondary, #57575e);
+          font-size: 11px;
+          line-height: 1;
+          white-space: nowrap;
+          cursor: pointer;
+          transition: color 0.12s ease, border-color 0.12s ease;
+        }
+        .delab-cm-sync-all:hover:not(:disabled) {
+          border-color: var(--delab-accent, #32f08c);
+          color: var(--delab-accent, #32f08c);
+        }
+        .delab-cm-sync-all:disabled { opacity: 0.4; cursor: default; }
         .delab-cm-list {
           flex: 1;
           min-height: 0;
@@ -133,25 +182,6 @@ export function CommentsView({
           border-style: dashed;
           cursor: default;
         }
-        /* 序号角标：对应页面上的评论气泡编号 */
-        .delab-cm-index {
-          position: absolute;
-          top: -5px;
-          left: -5px;
-          z-index: 1;
-          min-width: 16px;
-          height: 16px;
-          padding: 0 4px;
-          border-radius: 999px;
-          border: 1.5px solid var(--delab-bg, #f5f5f6);
-          background: var(--delab-accent, #32f08c);
-          color: var(--delab-accent-contrast, #0b0b0c);
-          font-size: 10px;
-          font-weight: 700;
-          line-height: 13px;
-          text-align: center;
-          box-sizing: border-box;
-        }
         .delab-cm-main {
           flex: 1;
           min-width: 0;
@@ -163,6 +193,52 @@ export function CommentsView({
           color: var(--delab-text, #141416);
           white-space: pre-wrap;
           word-break: break-word;
+        }
+        /* 内联编辑：列表条目原地变成输入框 */
+        .delab-cm-editor {
+          display: block;
+          width: 100%;
+          box-sizing: border-box;
+          resize: none;
+          padding: 6px 8px;
+          border-radius: 6px;
+          border: 1px solid var(--delab-border-strong, rgba(0, 0, 0, 0.16));
+          background: var(--delab-field-bg, #ffffff);
+          color: var(--delab-text, #141416);
+          font-family: inherit;
+          font-size: 12px;
+          line-height: 1.55;
+          outline: none;
+        }
+        .delab-cm-editor:focus {
+          border-color: var(--delab-accent, #32f08c);
+        }
+        .delab-cm-editor-ops {
+          display: flex;
+          justify-content: flex-end;
+          gap: 6px;
+          margin-top: 6px;
+        }
+        .delab-cm-editor-ops button {
+          appearance: none;
+          font: inherit;
+          font-size: 11px;
+          line-height: 1;
+          padding: 5px 10px;
+          border-radius: 6px;
+          border: 1px solid var(--delab-border, rgba(0, 0, 0, 0.08));
+          background: transparent;
+          color: var(--delab-text-secondary, #57575e);
+          cursor: pointer;
+        }
+        .delab-cm-editor-ops button[data-primary='true'] {
+          border-color: transparent;
+          background: var(--delab-btn-bg, #141416);
+          color: var(--delab-btn-text, #ffffff);
+        }
+        .delab-cm-editor-ops button:disabled {
+          opacity: 0.4;
+          cursor: default;
         }
         .delab-cm-meta {
           margin-top: 4px;
@@ -233,27 +309,36 @@ export function CommentsView({
           opacity: 0.65;
         }
         .delab-cm-sync[data-state='synced'] {
-          border-color: var(--delab-accent-soft, rgba(50,240,140,0.24));
+          border-color: color-mix(in srgb, var(--delab-accent, #32f08c) 30%, transparent);
           background: var(--delab-accent-soft, rgba(50,240,140,0.14));
           color: var(--delab-accent, #32f08c);
           cursor: default;
         }
         .delab-cm-sync[data-state='failed'] {
-          border-color: rgba(229,72,77,0.4);
+          border-color: color-mix(in srgb, var(--delab-danger, #e5484d) 40%, transparent);
           color: var(--delab-danger, #e5484d);
         }
       `}</style>
 
       <div className="delab-cm-toolbar">
-        <span className="delab-cm-count">{visible.length} 条评论</span>
+        <span className="delab-cm-count">{t('comments.count', { count: visible.length })}</span>
+        <button
+          type="button"
+          className="delab-cm-sync-all"
+          onClick={onSyncAll}
+          disabled={syncingAll || !visible.length}
+        >
+          <CloudUploadIcon size={10} />
+          {syncingAll ? t('comments.syncingAll') : t('comments.syncAll')}
+        </button>
         <button type="button" className="delab-cm-copy" onClick={onCopyAll} disabled={!visible.length}>
-          复制全部
+          {t('comments.copyAll')}
         </button>
       </div>
 
       <div className="delab-cm-list">
         {!visible.length && (
-          <div className="delab-cm-empty">还没有评论</div>
+          <div className="delab-cm-empty">{t('comments.empty')}</div>
         )}
         {visible.map(thread => (
           <article
@@ -267,7 +352,7 @@ export function CommentsView({
                 <button
                   type="button"
                   className="delab-cm-thumb"
-                  title="查看大图"
+                  title={t('comments.viewLarge')}
                   onClick={event => {
                     event.stopPropagation();
                     onPreview(thread.snapshot!);
@@ -278,23 +363,58 @@ export function CommentsView({
               ) : (
                 <div className="delab-cm-thumb delab-cm-thumb-empty" aria-hidden />
               )}
-              <span className="delab-cm-index">{comments.indexOf(thread) + 1}</span>
             </div>
             <div className="delab-cm-main">
-              <p className="delab-cm-body">{thread.body}</p>
-              <div className="delab-cm-meta">
+              {editingId === thread.id ? (
+                <div onClick={event => event.stopPropagation()}>
+                  <textarea
+                    className="delab-cm-editor"
+                    autoFocus
+                    rows={3}
+                    value={draft}
+                    onChange={event => setDraft(event.target.value)}
+                    onKeyDown={event => {
+                      if (event.key === 'Escape') {
+                        event.preventDefault();
+                        cancelEdit();
+                        return;
+                      }
+                      if (event.key !== 'Enter' || event.shiftKey) return;
+                      // 拼音等输入法组词时回车用于上屏，不能当成保存
+                      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                      event.preventDefault();
+                      commitEdit();
+                    }}
+                  />
+                  <div className="delab-cm-editor-ops">
+                    <button type="button" onClick={cancelEdit}>{t('comments.cancel')}</button>
+                    <button
+                      type="button"
+                      data-primary="true"
+                      onClick={commitEdit}
+                      disabled={!draft.trim()}
+                    >
+                      {t('comments.save')}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="delab-cm-body">{thread.body}</p>
+              )}
+              {editingId !== thread.id && (
+                <div className="delab-cm-meta">
                 <span className="delab-cm-time">{formatTime(thread.createdAt)}</span>
                 <span className="delab-cm-sep" aria-hidden>·</span>
                 <span className="delab-cm-page">{pagePath(thread.url)}</span>
                 {syncingIds.includes(thread.id) && !thread.reportedAt ? (
-                  <span className="delab-cm-sync" data-state="pending">同步中…</span>
+                  <span className="delab-cm-sync" data-state="pending">{t('comments.syncing')}</span>
                 ) : thread.reportedAt ? (
                   <span
                     className="delab-cm-sync"
                     data-state="synced"
-                    title={thread.remoteRecordId ? `record_id: ${thread.remoteRecordId}` : '已同步'}
+                    title={thread.remoteRecordId ? `record_id: ${thread.remoteRecordId}` : t('comments.synced')}
                   >
-                    已同步
+                    {t('comments.synced')}
                   </span>
                 ) : (
                   <button
@@ -302,24 +422,34 @@ export function CommentsView({
                     className="delab-cm-sync"
                     data-state={thread.reportState === 'failed' ? 'failed' : 'idle'}
                     title={thread.reportState === 'failed'
-                      ? `上次失败：${thread.lastReportError?.message ?? '未知错误'}，点击重试`
-                      : '同步到企微智能表格'}
+                      ? t('comments.syncFailed', { message: thread.lastReportError?.message ?? t('comments.unknownError') })
+                      : t('comments.syncTitle')}
                     onClick={event => { event.stopPropagation(); onSync(thread); }}
                   >
                     <CloudUploadIcon size={9} />
-                    {thread.reportState === 'failed' ? '重试' : '同步'}
+                    {thread.reportState === 'failed' ? t('comments.retry') : t('comments.sync')}
                   </button>
                 )}
                 <button
                   type="button"
                   className="delab-cm-op"
-                  title="标记解决"
-                  aria-label="标记解决"
+                  title={t('comments.edit')}
+                  aria-label={t('comments.edit')}
+                  onClick={event => { event.stopPropagation(); startEdit(thread); }}
+                >
+                  <PencilIcon size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="delab-cm-op"
+                  title={t('comments.resolve')}
+                  aria-label={t('comments.resolve')}
                   onClick={event => { event.stopPropagation(); onToggleResolve(thread); }}
                 >
                   <CircleCheckIcon size={12} />
                 </button>
               </div>
+              )}
             </div>
           </article>
         ))}

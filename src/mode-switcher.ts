@@ -1,6 +1,7 @@
 // DeLab Mode Switcher — 底部居中的模式切换器
 
 import { SANS, MONO } from './theme';
+import { t } from './i18n';
 
 export type DelabMode = 'browse' | 'inspect' | 'comment';
 
@@ -267,68 +268,68 @@ export class ModeSwitcher {
     this.el = document.createElement('div');
     this.el.id = 'delab-mode-switcher';
     this.el.innerHTML = `
-      <button type="button" data-mode="browse" title="浏览器模式 (A)">
+      <button type="button" data-mode="browse" title="${t('switcher.browseTitle')}">
         <svg width="12" height="12" viewBox="0 0 48 48" fill="none" stroke="currentColor"
           stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M42 24C42 33.9411 33.9411 42 24 42C14.0589 42 6 33.9411 6 24C6 14.0589 14.0589 6 24 6C33.9411 6 42 14.0589 42 24Z" />
           <path d="M6 24H42" />
           <path d="M24 6C27.8947 11.1929 30 17.5089 30 24C30 30.4911 27.8947 36.8071 24 42C20.1053 36.8071 18 30.4911 18 24C18 17.5089 20.1053 11.1929 24 6Z" />
         </svg>
-        <span class="delab-switch-text">浏览器</span>
+        <span class="delab-switch-text">${t('switcher.browse')}</span>
         <kbd>A</kbd>
       </button>
-      <button type="button" data-mode="inspect" title="走查模式 (C)">
+      <button type="button" data-mode="inspect" title="${t('switcher.inspectTitle')}">
         <svg width="12" height="12" viewBox="0 0 48 48" fill="none" stroke="currentColor"
           stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M38 24C38 31.732 31.732 38 24 38C16.268 38 10 31.732 10 24C10 16.268 16.268 10 24 10C31.732 10 38 16.268 38 24Z" />
           <path d="M24 4V12M24 36V44M4 24H12M36 24H44" />
         </svg>
-        <span class="delab-switch-text">走查</span>
+        <span class="delab-switch-text">${t('switcher.inspect')}</span>
         <kbd>C</kbd>
       </button>
-      <button type="button" data-mode="comment" title="评论模式 (M)">
+      <button type="button" data-mode="comment" title="${t('switcher.commentTitle')}">
         <svg width="12" height="12" viewBox="0 0 48 48" fill="none" stroke="currentColor"
           stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M42 30C42 31.0609 41.5786 32.0783 40.8284 32.8284C40.0783 33.5786 39.0609 34 38 34H14L6 42V10C6 8.93913 6.42143 7.92172 7.17157 7.17157C7.92172 6.42143 8.93913 6 10 6H38C39.0609 6 40.0783 6.42143 40.8284 7.17157C41.5786 7.92172 42 8.93913 42 10V30Z" />
         </svg>
-        <span class="delab-switch-text">评论</span>
+        <span class="delab-switch-text">${t('switcher.comment')}</span>
         <kbd>M</kbd>
         <span class="delab-switch-count"></span>
       </button>
       <span class="delab-switch-divider"></span>
-      <button type="button" class="delab-switch-viewport" title="调节网页视口尺寸">
+      <button type="button" class="delab-switch-viewport" title="${t('switcher.viewportTitle')}">
         <svg width="12" height="12" viewBox="0 0 48 48" fill="none" stroke="currentColor"
           stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="15" y="5" width="18" height="38" rx="4" />
           <path d="M21 37H27" />
         </svg>
-        <span class="delab-vp-label">视口</span>
+        <span class="delab-vp-label">${t('switcher.viewport')}</span>
       </button>
       <span class="delab-switch-divider"></span>
-      <button type="button" class="delab-switch-close" title="退出插件">
+      <button type="button" class="delab-switch-close" title="${t('switcher.exit')}">
         <svg width="12" height="12" viewBox="0 0 48 48" fill="none" stroke="currentColor"
           stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M38 10L10 38" /><path d="M10 10L38 38" />
         </svg>
       </button>
       <div class="delab-vp-popover">
-        <div class="delab-vp-title">视口尺寸</div>
+        <div class="delab-vp-title">${t('switcher.viewportPanel')}</div>
         <div class="delab-vp-presets">
-          <button type="button" data-vp="1440x900"><span>桌面</span><em>1440 × 900</em></button>
-          <button type="button" data-vp="1280x800"><span>笔记本</span><em>1280 × 800</em></button>
-          <button type="button" data-vp="768x1024"><span>平板</span><em>768 × 1024</em></button>
-          <button type="button" data-vp="390x844"><span>手机</span><em>390 × 844</em></button>
-          <button type="button" data-vp="375x812"><span>手机</span><em>375 × 812</em></button>
+          <button type="button" data-vp="1440x900"><span>${t('workspace.preset.desktop')}</span><em>1440 × 900</em></button>
+          <button type="button" data-vp="1280x800"><span>${t('workspace.preset.laptop')}</span><em>1280 × 800</em></button>
+          <button type="button" data-vp="768x1024"><span>${t('workspace.preset.tablet')}</span><em>768 × 1024</em></button>
+          <button type="button" data-vp="390x844"><span>${t('workspace.preset.phone')}</span><em>390 × 844</em></button>
+          <button type="button" data-vp="375x812"><span>${t('workspace.preset.phone')}</span><em>375 × 812</em></button>
         </div>
         <div class="delab-vp-custom">
-          <input type="number" class="delab-vp-w" min="320" max="3840" step="1" aria-label="视口宽度" placeholder="宽" />
+          <input type="number" class="delab-vp-w" min="320" max="3840" step="1" aria-label="${t('workspace.width')}" placeholder="${t('switcher.width')}" />
           <span>×</span>
-          <input type="number" class="delab-vp-h" min="480" max="2160" step="1" aria-label="视口高度" placeholder="高" />
+          <input type="number" class="delab-vp-h" min="480" max="2160" step="1" aria-label="${t('workspace.height')}" placeholder="${t('switcher.height')}" />
           <button type="button" class="delab-vp-apply"
-            style="width:auto;flex:0 0 auto;padding:0 10px;background:var(--delab-btn-bg,#ececee);color:var(--delab-btn-text,#0b0b0c);font-weight:600;">应用</button>
+            style="width:auto;flex:0 0 auto;padding:0 10px;background:var(--delab-btn-bg,#ececee);color:var(--delab-btn-text,#0b0b0c);font-weight:600;">${t('common.apply')}</button>
         </div>
-        <button type="button" class="delab-vp-reset" disabled>还原为窗口大小</button>
-        <div class="delab-vp-hint">在新的标签页打开设备预览工作区：左侧拖边缘改视口尺寸，右侧同步显示样式面板</div>
+        <button type="button" class="delab-vp-reset" disabled>${t('switcher.reset')}</button>
+        <div class="delab-vp-hint">${t('switcher.hint')}</div>
       </div>
     `;
     parent.appendChild(this.el);
@@ -382,11 +383,11 @@ export class ModeSwitcher {
   /** 同步当前模拟视口；null 表示按真实窗口大小 */
   setViewport(state: { width: number; height: number } | null) {
     this.viewport = state;
-    this.viewportLabel.textContent = state ? `${state.width}×${state.height}` : '视口';
+    this.viewportLabel.textContent = state ? `${state.width}×${state.height}` : t('switcher.viewport');
     this.viewportBtn.dataset.active = String(!!state);
     this.viewportBtn.title = state
-      ? `视口 ${state.width} × ${state.height}（点击调节）`
-      : '调节网页视口尺寸';
+      ? t('switcher.viewportState', { width: state.width, height: state.height })
+      : t('switcher.viewportTitle');
     this.vpReset.disabled = !state;
     this.vpWidth.value = String(state?.width ?? Math.round(window.innerWidth));
     this.vpHeight.value = String(state?.height ?? Math.round(window.innerHeight));

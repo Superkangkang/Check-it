@@ -25,7 +25,6 @@ export interface SyncTarget {
   fields: Record<string, string>;
   includeSnapshot: boolean;
   stripQuery: boolean;
-  reporter: string;
   timeoutMs: number;
   createdAt: number;
   updatedAt: number;

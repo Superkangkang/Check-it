@@ -1,6 +1,7 @@
 // DeLab WeCom Sync — 企微智能表格 Webhook 单向上报：配置、校验、payload、错误映射
 
 import type { CommentThread } from './comment-store';
+import { t, type MessageKey } from './i18n';
 
 export const WECOM_CONFIG_KEY = 'delab-wecom-config';
 export const WECOM_WEBHOOK_HOST = 'qyapi.weixin.qq.com';
@@ -9,7 +10,7 @@ export const WECOM_WEBHOOK_PATH = '/cgi-bin/wedoc/smartsheet/webhook';
 export type WecomFieldKey =
   | 'commentId' | 'body' | 'url' | 'pageTitle' | 'site'
   | 'selector' | 'domPath' | 'elementText' | 'component'
-  | 'createdAt' | 'snapshot' | 'status' | 'reporter';
+  | 'createdAt' | 'snapshot' | 'status';
 
 export interface WecomFieldDef {
   key: WecomFieldKey;
@@ -33,13 +34,17 @@ export const WECOM_FIELD_DEFS: WecomFieldDef[] = [
   { key: 'createdAt', label: '评论时间', type: '日期', hint: '毫秒时间戳' },
   { key: 'snapshot', label: '截图', type: '图片', hint: '需开启「包含截图」' },
   { key: 'status', label: '状态', type: '单选', hint: '固定写入「待处理」' },
-  { key: 'reporter', label: '上报人', type: '文本', hint: '按姓名原文写入' },
 ];
 
 export const WECOM_FIELD_LABEL: Record<WecomFieldKey, string> = WECOM_FIELD_DEFS.reduce(
   (acc, def) => ({ ...acc, [def.key]: def.label }),
   {} as Record<WecomFieldKey, string>
 );
+
+/** 字段名按当前语言展示，供校验文案与映射列表使用 */
+export function fieldLabel(key: WecomFieldKey): string {
+  return t(`field.${key}` as MessageKey);
+}
 
 export interface WecomConfig {
   version: 1;
@@ -48,7 +53,6 @@ export interface WecomConfig {
   fields: Partial<Record<WecomFieldKey, string>>;
   includeSnapshot: boolean;
   stripQuery: boolean;
-  reporter: string;
   timeoutMs: number;
 }
 
@@ -59,7 +63,6 @@ export const DEFAULT_WECOM_CONFIG: WecomConfig = {
   fields: {},
   includeSnapshot: true,
   stripQuery: true,
-  reporter: '',
   timeoutMs: 10000,
 };
 
@@ -73,7 +76,7 @@ export type WecomSyncResult = WecomSyncSuccess | WecomSyncFailure;
  */
 export const WECOM_SHEET_PROMPT = [
   '请帮我创建一个用于「设计走查」的智能表格，表格名称叫「Inspect Lab 走查记录」，',
-  '并按下面的字段名和类型创建 13 个字段，字段名请完全照抄，不要加序号：',
+  '并按下面的字段名和类型创建 12 个字段，字段名请完全照抄，不要加序号：',
   '',
   '1. 评论ID（文本）：评论唯一标识，用于去重和排查',
   '2. 评论内容（文本）：走查问题的具体描述',
@@ -87,7 +90,6 @@ export const WECOM_SHEET_PROMPT = [
   '10. 评论时间（日期）：评论创建时间，写入毫秒时间戳',
   '11. 截图（图片）：问题区域截图',
   '12. 状态（单选）：选项为「待处理」「处理中」「已完成」，默认「待处理」',
-  '13. 上报人（文本）：填写上报人姓名',
   '',
   '不要创建公式、自动编号、创建时间等外部无法写入的字段类型。',
 ].join('\n');
@@ -129,7 +131,6 @@ export function normalizeConfig(raw: unknown): WecomConfig {
     stripQuery: typeof source.stripQuery === 'boolean'
       ? source.stripQuery
       : DEFAULT_WECOM_CONFIG.stripQuery,
-    reporter: typeof source.reporter === 'string' ? source.reporter.trim() : '',
     timeoutMs: timeout,
   };
 }
@@ -150,24 +151,24 @@ export async function writeConfig(config: WecomConfig): Promise<void> {
 /** URL 非法时返回错误文案，合法返回 null */
 export function validateWebhookUrl(raw: string): string | null {
   const value = raw.trim();
-  if (!value) return '请填写 Webhook 地址';
+  if (!value) return t('error.addressRequired');
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    return 'Webhook 地址格式不正确';
+    return t('error.addressFormat');
   }
-  if (url.protocol !== 'https:') return 'Webhook 必须使用 https';
-  if (url.hostname !== WECOM_WEBHOOK_HOST) return `Webhook 域名必须是 ${WECOM_WEBHOOK_HOST}`;
-  if (url.pathname !== WECOM_WEBHOOK_PATH) return `Webhook 路径必须是 ${WECOM_WEBHOOK_PATH}`;
-  if (!url.searchParams.get('key')) return 'Webhook 缺少 key 参数';
+  if (url.protocol !== 'https:') return t('error.addressHttps');
+  if (url.hostname !== WECOM_WEBHOOK_HOST) return t('error.addressHost', { host: WECOM_WEBHOOK_HOST });
+  if (url.pathname !== WECOM_WEBHOOK_PATH) return t('error.addressPath', { path: WECOM_WEBHOOK_PATH });
+  if (!url.searchParams.get('key')) return t('error.addressKey');
   return null;
 }
 
 /** 脱敏展示：保留 host / path，key 只露首尾 4 位 */
 export function maskWebhook(raw: string): string {
   const value = raw.trim();
-  if (!value) return '未配置';
+  if (!value) return t('error.notConfigured');
   try {
     const url = new URL(value);
     const key = url.searchParams.get('key') ?? '';
@@ -177,7 +178,7 @@ export function maskWebhook(raw: string): string {
     }
     return url.toString().replace('%E2%80%A6', '…');
   } catch {
-    return '未配置';
+    return t('error.notConfigured');
   }
 }
 
@@ -190,20 +191,20 @@ export function validateConfig(config: WecomConfig): ConfigValidation {
   for (const def of WECOM_FIELD_DEFS) {
     const fieldId = (config.fields[def.key] ?? '').trim();
     if (def.required && !fieldId) {
-      errors[`field:${def.key}`] = `请填写「${def.label}」的 FIELD_ID`;
+      errors[`field:${def.key}`] = t('error.fieldRequired', { field: fieldLabel(def.key) });
       continue;
     }
     if (!fieldId) continue;
     const previous = seen.get(fieldId);
     if (previous) {
-      errors[`field:${def.key}`] = `与「${WECOM_FIELD_LABEL[previous]}」填了同一个 FIELD_ID`;
+      errors[`field:${def.key}`] = t('error.fieldDuplicate', { field: fieldLabel(previous) });
     } else {
       seen.set(fieldId, def.key);
     }
   }
 
   if (!Number.isFinite(config.timeoutMs) || config.timeoutMs < 3000 || config.timeoutMs > 30000) {
-    errors.timeoutMs = '超时需在 3–30 秒之间';
+    errors.timeoutMs = t('error.timeoutRange');
   }
 
   return { ok: Object.keys(errors).length === 0, errors };
@@ -306,9 +307,6 @@ export function buildRecordValues(
   const statusFieldId = config.fields.status;
   if (statusFieldId) values[statusFieldId] = [{ text: '待处理' }];
 
-  const reporterFieldId = config.fields.reporter;
-  if (reporterFieldId && config.reporter) values[reporterFieldId] = config.reporter;
-
   return values;
 }
 
@@ -339,8 +337,6 @@ export function buildTestValues(config: WecomConfig, now = Date.now()): Record<s
   }
   const statusFieldId = config.fields.status;
   if (statusFieldId) values[statusFieldId] = [{ text: '待处理' }];
-  const reporterFieldId = config.fields.reporter;
-  if (reporterFieldId && config.reporter) values[reporterFieldId] = config.reporter;
 
   // 让「发送测试记录」也能验证图片字段
   const snapshotFieldId = config.fields.snapshot;
@@ -379,7 +375,6 @@ const FIELD_ALIASES: Record<WecomFieldKey, string[]> = {
   createdAt: ['时间', '创建时间', '评论时间', 'createdat'],
   snapshot: ['截图', '图片', '评论截图', 'snapshot'],
   status: ['状态', '处理状态', 'status'],
-  reporter: ['上报人', '提报人', '报告人', 'reporter'],
 };
 
 let titleIndex: Map<string, WecomFieldKey> | null = null;

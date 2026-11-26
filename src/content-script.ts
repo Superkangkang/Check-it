@@ -28,10 +28,13 @@ import {
 } from './comment-store';
 import type { CommentPatch } from './comment-store';
 import { enabledTargets, effectiveDefault, readSyncState, SYNC_STATE_KEY, type SyncState } from './sync/targets';
-import type { SyncResult } from './sync/providers';
+import type { SyncResult, SyncTarget } from './sync/providers';
 import { ElementIdentity, describeElement } from './element-identity';
 import { captureElementSnapshot } from './snapshot';
 import { ThemeManager } from './theme';
+import { initI18n, t } from './i18n';
+
+void initI18n();
 
 /** 左侧 DOM 树中不展示的标签 */
 const DOM_TREE_SKIP = new Set([
@@ -84,6 +87,8 @@ class DelabApp {
   private comments: CommentThread[] = [];
   /** 正在上报的评论 id（仅内存态，不落库） */
   private syncingIds = new Set<string>();
+  /** 正在执行「同步全部」 */
+  private syncingAll = false;
   /** 同步目标与默认目标（存储变化时刷新） */
   private syncState: SyncState | null = null;
   /** 正在写评论的目标元素 */
@@ -113,6 +118,7 @@ class DelabApp {
     this.popover = new CommentPopover(root, {
       onSubmit: body => { void this.submitComment(body); },
       onToggleResolve: thread => { void this.toggleResolve(thread); },
+      onEdit: (thread, body) => { void this.editComment(thread.id, body); },
       onSync: (thread, targetId) => { void this.syncComment(thread.id, targetId); },
       onOpenSettings: () => { void chrome.runtime.sendMessage({ type: 'OPEN_SETTINGS' }).catch(() => {}); },
       onCopyAll: () => { void this.handleCopyAll(); },
@@ -148,7 +154,9 @@ class DelabApp {
         const thread = this.comments.find(item => item.id === id);
         if (thread) void this.toggleResolve(thread);
       },
+      onEditComment: (id, body) => { void this.editComment(id, body); },
       onSyncComment: (id, targetId) => { void this.syncComment(id, targetId); },
+      onSyncAllComments: () => { void this.syncAllComments(); },
       onSelectDom: path => this.selectDomPath(path),
       onHoverDom: path => this.hoverDomPath(path),
       onRefreshDom: () => this.sendDomTree(),
@@ -524,7 +532,7 @@ class DelabApp {
   /** 评论数据变化后统一同步：页面气泡 + 面板列表 + 切换器计数 */
   private refreshCommentsUI() {
     this.renderPins();
-    this.panelMgr.setComments(this.comments, this.activeCommentId, [...this.syncingIds]);
+    this.panelMgr.setComments(this.comments, this.activeCommentId, [...this.syncingIds], this.syncingAll);
     const openCount = this.comments.filter(isVisibleThread).length;
     this.switcher?.setCommentCount(openCount);
   }
@@ -536,14 +544,12 @@ class DelabApp {
       return;
     }
 
-    // 已解决的评论视为处理完毕：气泡与面板列表一起收起，编号仍按原始顺序
+    // 已解决的评论视为处理完毕：气泡与面板列表一起收起
     this.pins.render(
       this.comments
-        .map((thread, index) => ({ thread, index: index + 1 }))
-        .filter(({ thread }) => isVisibleThread(thread))
-        .map(({ thread, index }) => ({
+        .filter(thread => isVisibleThread(thread))
+        .map(thread => ({
           id: thread.id,
-          index,
           identity: thread.identity,
           active: thread.id === this.activeCommentId,
           onClick: (id: string) => this.openThread(id),
@@ -569,12 +575,11 @@ class DelabApp {
     this.refreshCommentsUI();
     this.popover.close();
     this.restoreCommentButton();
-    this.showToast('评论已添加');
+    this.showToast(t('toast.commentAdded'));
   }
 
   private openThread(id: string) {
-    const index = this.comments.findIndex(item => item.id === id);
-    const thread = this.comments[index];
+    const thread = this.comments.find(item => item.id === id);
     if (!thread) return;
 
     this.activeCommentId = id;
@@ -584,20 +589,19 @@ class DelabApp {
     if (!target) return;
     this.selectionFinder.show(target);
     this.commentButton.hide();
-    this.popover.openThread(target, thread, index + 1, this.syncingIds.has(id));
+    this.popover.openThread(target, thread, this.syncingIds.has(id));
   }
 
   /** 从评论面板点击定位：滚动到元素并高亮 */
   private locateComment(id: string) {
-    const index = this.comments.findIndex(item => item.id === id);
-    const thread = this.comments[index];
+    const thread = this.comments.find(item => item.id === id);
     if (!thread) return;
 
     if (this.mode !== 'comment') this.setMode('comment');
 
     const target = this.pins.getTarget(id);
     if (!target) {
-      this.showToast('元素已不在当前页面');
+      this.showToast(t('toast.elementGone'));
       return;
     }
 
@@ -606,37 +610,101 @@ class DelabApp {
     this.commentButton.hide();
     this.refreshCommentsUI();
     target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    this.popover.openThread(target, thread, index + 1, this.syncingIds.has(id));
+    this.popover.openThread(target, thread, this.syncingIds.has(id));
+  }
+
+  /** 改写一条评论的正文：列表与已打开的气泡同步刷新 */
+  private async editComment(id: string, body: string) {
+    const text = body.trim();
+    if (!text) return;
+    this.comments = await patchThread(pageKey(), id, { body: text });
+    this.refreshCommentsUI();
+    this.rerenderOpenThread(id);
   }
 
   private async toggleResolve(thread: CommentThread) {
     this.comments = await patchThread(pageKey(), thread.id, { resolved: !thread.resolved });
     this.refreshCommentsUI();
 
-    const index = this.comments.findIndex(item => item.id === thread.id);
-    const updated = this.comments[index];
+    const updated = this.comments.find(item => item.id === thread.id);
     const target = this.pins.getTarget(thread.id);
     if (updated && target && this.popover.isOpen()) {
-      this.popover.openThread(target, updated, index + 1, this.syncingIds.has(updated.id));
+      this.popover.openThread(target, updated, this.syncingIds.has(updated.id));
     }
   }
 
-  /** 同步一条评论到指定目标（不传则默认目标）；只发该目标上从未成功过的评论 */
+  /** 同步一条评论到指定目标（不传则默认目标） */
   private async syncComment(id: string, targetId?: string) {
-    const thread = this.comments.find(item => item.id === id);
-    if (!thread) return;
+    await this.syncOne(id, targetId, false);
+  }
+
+  /** 面板里的「同步全部」：把还没同步到默认目标的评论依次上报，最后汇总一条提示 */
+  private async syncAllComments() {
+    if (this.syncingAll) return;
 
     const state = this.syncState ?? await readSyncState().catch(() => null);
     const enabled = enabledTargets(state);
     if (!enabled.length) {
-      this.showToast('未启用任何同步目标，请先在设置里添加');
+      this.showToast(t('toast.noTargets'));
       return;
+    }
+    const fallback = effectiveDefault(state);
+    const target = fallback ?? enabled[0];
+    if (!target) return;
+
+    const pending = this.comments.filter(thread => (
+      isVisibleThread(thread) && !this.syncedOn(thread, target, fallback)
+    ));
+    if (!pending.length) {
+      this.showToast(t('toast.syncAllNothing'));
+      return;
+    }
+
+    this.syncingAll = true;
+    this.refreshCommentsUI();
+
+    let ok = 0, failed = 0;
+    for (const thread of pending) {
+      const result = await this.syncOne(thread.id, target.id, true);
+      if (result === 'synced') ok += 1;
+      else if (result === 'failed') failed += 1;
+    }
+
+    this.syncingAll = false;
+    this.refreshCommentsUI();
+    this.showToast(failed
+      ? t('toast.syncAllMixed', { ok, failed })
+      : t('toast.syncAllDone', { ok }));
+  }
+
+  /** 该评论是否已经成功上报到指定目标 */
+  private syncedOn(thread: CommentThread, target: SyncTarget, fallback: SyncTarget | null): boolean {
+    const isDefault = target.id === fallback?.id;
+    const report = thread.reports?.[target.id]
+      ?? (isDefault && thread.reportedAt ? { state: 'synced' as const } : undefined);
+    return report?.state === 'synced';
+  }
+
+  /** 单条上报的实体；silent 时由调用方汇总提示，逐条不弹 toast */
+  private async syncOne(
+    id: string,
+    targetId: string | undefined,
+    silent: boolean
+  ): Promise<'synced' | 'failed' | 'skipped'> {
+    const thread = this.comments.find(item => item.id === id);
+    if (!thread) return 'skipped';
+
+    const state = this.syncState ?? await readSyncState().catch(() => null);
+    const enabled = enabledTargets(state);
+    if (!enabled.length) {
+      if (!silent) this.showToast(t('toast.noTargets'));
+      return 'skipped';
     }
     const fallback = effectiveDefault(state);
     const target = (targetId && enabled.find(item => item.id === targetId))
       ?? fallback
       ?? enabled[0];
-    if (!target) return;
+    if (!target) return 'skipped';
 
     const isDefault = target.id === fallback?.id;
     const existing = thread.reports?.[target.id]
@@ -644,10 +712,10 @@ class DelabApp {
         ? { state: 'synced' as const, recordId: thread.remoteRecordId, at: thread.reportedAt, attempts: thread.reportAttempts ?? 0 }
         : undefined);
     if (existing?.state === 'synced') {
-      this.showToast(`已同步到「${target.name}」，无需重复上报`);
-      return;
+      if (!silent) this.showToast(t('toast.alreadySynced', { target: target.name }));
+      return 'skipped';
     }
-    if (this.syncingIds.has(id)) return;
+    if (this.syncingIds.has(id)) return 'skipped';
 
     this.syncingIds.add(id);
     this.refreshCommentsUI();
@@ -668,14 +736,14 @@ class DelabApp {
       result = response ?? {
         ok: false,
         code: 'no_response',
-        message: '扩展后台没有返回结果，请重试',
+        message: t('toast.backgroundNoResult'),
         retryable: true,
       };
     } catch {
       result = {
         ok: false,
         code: 'no_response',
-        message: '扩展后台无响应，请重试',
+        message: t('toast.backgroundNoResponse'),
         retryable: true,
       };
     }
@@ -704,7 +772,11 @@ class DelabApp {
         patch.reportAttempts = attempts;
       }
       this.comments = await patchThread(pageKey(), id, patch);
-      this.showToast(result.alreadySynced ? `「${target.name}」已同步过` : `已同步到「${target.name}」`);
+      if (!silent) {
+        this.showToast(result.alreadySynced
+          ? t('toast.alreadySynced', { target: target.name })
+          : t('toast.syncedTo', { target: target.name }));
+      }
     } else {
       patch.reports = {
         ...prevReports,
@@ -721,23 +793,23 @@ class DelabApp {
         patch.reportAttempts = attempts;
       }
       this.comments = await patchThread(pageKey(), id, patch);
-      this.showToast(`同步失败：${result.message}`);
+      if (!silent) this.showToast(t('toast.syncFailed', { message: result.message }));
     }
 
     this.syncingIds.delete(id);
     this.refreshCommentsUI();
     this.rerenderOpenThread(id);
+    return result.ok ? 'synced' : 'failed';
   }
 
   /** 面板处于打开状态时，用最新数据重绘当前评论弹层 */
   private rerenderOpenThread(id: string) {
     if (!this.popover.isOpen() || this.activeCommentId !== id) return;
-    const index = this.comments.findIndex(item => item.id === id);
-    const thread = this.comments[index];
+    const thread = this.comments.find(item => item.id === id);
     if (!thread) return;
     const target = this.pins.getTarget(id);
     if (!target) return;
-    this.popover.openThread(target, thread, index + 1, this.syncingIds.has(id));
+    this.popover.openThread(target, thread, this.syncingIds.has(id));
   }
 
   private restoreCommentButton() {
@@ -753,21 +825,24 @@ class DelabApp {
     }
 
     if (this.lockedTarget && this.popover.isOpen() === false) {
-      this.commentButton.show(this.lockedTarget, this.glassLabel.width() + 6);
+      this.commentButton.show(
+        this.lockedTarget,
+        this.glassLabel.offsetX(this.lockedTarget) + this.glassLabel.width() + 6
+      );
     }
   }
 
   private async handleCopyAll() {
     const visible = this.comments.filter(isVisibleThread);
     if (!visible.length) {
-      this.showToast('没有可复制的评论');
+      this.showToast(t('toast.copyNone'));
       return;
     }
     try {
       await this.writeClipboard(toMarkdown(this.comments, location.href));
-      this.showToast(`已复制 ${visible.length} 条评论，粘贴给 AI 即可`);
+      this.showToast(t('toast.copyDone', { count: visible.length }));
     } catch {
-      this.showToast('复制失败，请再点一次');
+      this.showToast(t('toast.copyFailed'));
     }
   }
 
@@ -839,7 +914,7 @@ class DelabApp {
       },
       response => {
         if (chrome.runtime.lastError || !response?.ok) {
-          this.showToast(response?.error || '视口调整失败：请先关闭该标签页的 DevTools');
+          this.showToast(response?.error || t('toast.viewportFailed'));
           return;
         }
         this.viewportState = {
@@ -847,7 +922,10 @@ class DelabApp {
           height: response.height ?? height,
         };
         this.switcher?.setViewport(this.viewportState);
-        this.showToast(`视口 ${this.viewportState.width} × ${this.viewportState.height}`);
+        this.showToast(t('toast.viewportApplied', {
+          width: this.viewportState.width,
+          height: this.viewportState.height,
+        }));
       }
     );
   }
@@ -858,7 +936,7 @@ class DelabApp {
       this.viewportState = null;
       if (chrome.runtime.lastError) return;
       this.switcher?.setViewport(null);
-      if (notify) this.showToast('视口已还原为窗口大小');
+      if (notify) this.showToast(t('toast.viewportReset'));
     });
   }
 
@@ -873,10 +951,10 @@ class DelabApp {
       { type: 'OPEN_WORKSPACE', url: location.href, width, height },
       response => {
         if (chrome.runtime.lastError || !response?.ok) {
-          this.showToast(response?.error || '无法打开设备预览');
+          this.showToast(response?.error || t('toast.previewFailed'));
           return;
         }
-        this.showToast('已在新标签页打开设备预览');
+        this.showToast(t('toast.previewOpened'));
       }
     );
   }
@@ -1076,7 +1154,7 @@ class DelabApp {
     this.panelMgr.showData({
       tagName: target.tagName.toLowerCase(),
       id: target.id || '',
-      classes: (target as HTMLElement).className || '',
+      classes: target.getAttribute('class') ?? '',
       groups,
       boxModel,
       modifiedCount: countModifiedControls(groups),
@@ -1092,7 +1170,8 @@ class DelabApp {
   private showSelectionChrome(target: Element) {
     this.glassLabel.show(target);
     if (this.popover.isOpen()) return;
-    this.commentButton.show(target, this.glassLabel.width() + 6);
+    // 标签被夹到视口内时，按钮跟着标签走，两者不会分家
+    this.commentButton.show(target, this.glassLabel.offsetX(target) + this.glassLabel.width() + 6);
   }
 }
 

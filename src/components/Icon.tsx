@@ -94,6 +94,16 @@ export function CloudUploadIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function PencilIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" stroke="currentColor"
+      strokeWidth={3.6} strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+      <path d="M30 6L42 18L18 42H6V30L30 6Z" />
+      <path d="M24 12L36 24" />
+    </svg>
+  );
+}
+
 export function ResetIcon({ size = 16 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" stroke="currentColor"
