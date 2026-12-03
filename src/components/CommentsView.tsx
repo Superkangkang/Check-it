@@ -1,7 +1,18 @@
 // DeLab Comments View — 面板内的站点级评论列表
 
-import { useState } from 'react';
-import { isVisibleThread, type CommentThread } from '../comment-store';
+import { useEffect, useState } from 'react';
+import {
+  BATCH_CURRENT_KEY,
+  BATCH_LIST_KEY,
+  createBatch,
+  deleteBatch,
+  isVisibleThread,
+  readBatchState,
+  renameBatch,
+  setCurrentBatch,
+  type CommentBatch,
+  type CommentThread,
+} from '../comment-store';
 import { MONO } from '../theme-context';
 import { CircleCheckIcon, CloudUploadIcon, PencilIcon } from './Icon';
 import { useI18n } from '../i18n';
@@ -37,6 +48,106 @@ export function CommentsView({
   const visible = comments.filter(isVisibleThread);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const [copiedTable, setCopiedTable] = useState(false);
+  const [batches, setBatches] = useState<CommentBatch[]>([]);
+  const [currentId, setCurrentId] = useState('default');
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // 批次存在 chrome.storage 里，页面浮窗与工作区面板共用同一份
+  useEffect(() => {
+    let alive = true;
+    const sync = () => {
+      void readBatchState().then(state => {
+        if (!alive) return;
+        setBatches(state.batches);
+        setCurrentId(state.currentId);
+      });
+    };
+    sync();
+    try {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== 'local') return;
+        if (changes[BATCH_LIST_KEY] || changes[BATCH_CURRENT_KEY]) sync();
+      });
+    } catch { /* ignore */ }
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = () => setMenuOpen(false);
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [menuOpen]);
+
+  const currentBatchName = batches.find(batch => batch.id === currentId)?.name ?? '';
+
+  const switchBatch = (id: string) => {
+    setCurrentId(id);
+    void setCurrentBatch(id);
+  };
+
+  const addBatch = async () => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const suggested = `${t('batch.label')} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const name = window.prompt(t('batch.namePrompt'), suggested);
+    if (name === null) return;
+    const batch = await createBatch(name.trim() || suggested);
+    setBatches(prev => [...prev, batch]);
+    setCurrentId(batch.id);
+    setMenuOpen(false);
+  };
+
+  const renameCurrent = async () => {
+    setMenuOpen(false);
+    const name = window.prompt(t('batch.renamePrompt'), currentBatchName);
+    if (name === null || !name.trim()) return;
+    await renameBatch(currentId, name);
+    setBatches(prev => prev.map(batch => (batch.id === currentId ? { ...batch, name: name.trim() } : batch)));
+  };
+
+  const removeCurrent = async () => {
+    setMenuOpen(false);
+    if (batches.length <= 1) {
+      window.alert(t('batch.onlyOne'));
+      return;
+    }
+    if (!window.confirm(t('batch.deleteConfirm', { name: currentBatchName }))) return;
+    const ok = await deleteBatch(currentId);
+    if (!ok) {
+      window.alert(t('batch.deleteBlocked'));
+      return;
+    }
+    const next = batches.filter(batch => batch.id !== currentId);
+    setBatches(next);
+    setCurrentId(next[0].id);
+  };
+
+  /** 复制为「评论内容 / 截图 / 状态 / 评论批次」四列，可直接粘贴到智能表格 */
+  const copyTable = async () => {
+    const rows = visible.map(thread => [
+      thread.body.replace(/[\t\r\n]+/g, ' ').trim(),
+      '',
+      '待处理',
+      (thread.batchName ?? t('batch.default')).replace(/[\t\r\n]+/g, ' ').trim(),
+    ].join('\t'));
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(rows.join('\n'));
+      } else {
+        const area = document.createElement('textarea');
+        area.value = rows.join('\n');
+        area.style.cssText = 'position: fixed; top: 0; left: 0; opacity: 0;';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+      }
+      setCopiedTable(true);
+      setTimeout(() => setCopiedTable(false), 1600);
+    } catch { /* ignore */ }
+  };
 
   const startEdit = (thread: CommentThread) => {
     setEditingId(thread.id);
@@ -71,6 +182,98 @@ export function CommentsView({
           border-bottom: 1px solid var(--delab-border, rgba(0,0,0,0.08));
           flex-shrink: 0;
         }
+        /* 批次条：切换影响新评论归属，已有评论保留各自批次 */
+        .delab-cm-batchbar {
+          position: relative;
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          padding: 8px 12px;
+          border-bottom: 1px solid var(--delab-border, rgba(0,0,0,0.08));
+          flex-shrink: 0;
+        }
+        .delab-cm-batchlabel {
+          flex: none;
+          font-size: 10px;
+          color: var(--delab-text-tertiary, #8a8a90);
+        }
+        .delab-cm-batchselect {
+          flex: 1 1 auto;
+          min-width: 0;
+          height: 26px;
+          padding: 0 6px;
+          border-radius: 6px;
+          border: 1px solid var(--delab-border, rgba(0,0,0,0.12));
+          background: var(--delab-field-bg, #ffffff);
+          color: var(--delab-text, #141416);
+          font-family: inherit;
+          font-size: 11px;
+          outline: none;
+        }
+        .delab-cm-batchselect:focus {
+          border-color: var(--delab-accent, #32f08c);
+        }
+        .delab-cm-batchbtn {
+          appearance: none;
+          flex: none;
+          height: 26px;
+          padding: 0 8px;
+          border-radius: 6px;
+          border: 1px solid var(--delab-border, rgba(0,0,0,0.12));
+          background: transparent;
+          color: var(--delab-text-secondary, #57575e);
+          font-family: inherit;
+          font-size: 11px;
+          line-height: 1;
+          white-space: nowrap;
+          cursor: pointer;
+        }
+        .delab-cm-batchbtn:hover {
+          border-color: var(--delab-accent, #32f08c);
+          color: var(--delab-accent, #32f08c);
+        }
+        .delab-cm-batchmenu {
+          position: absolute;
+          top: calc(100% - 2px);
+          right: 10px;
+          z-index: 20;
+          min-width: 116px;
+          padding: 4px;
+          border-radius: 8px;
+          background: var(--delab-elevated, #ffffff);
+          border: 1px solid var(--delab-border, rgba(0,0,0,0.08));
+          box-shadow: var(--delab-shadow, 0 12px 32px rgba(0,0,0,0.18));
+        }
+        .delab-cm-batchmenu button {
+          appearance: none;
+          display: block;
+          width: 100%;
+          padding: 6px 8px;
+          border: none;
+          border-radius: 5px;
+          background: transparent;
+          color: var(--delab-text-secondary, #57575e);
+          font-family: inherit;
+          font-size: 11px;
+          text-align: left;
+          cursor: pointer;
+        }
+        .delab-cm-batchmenu button:hover {
+          background: var(--delab-row-hover, rgba(0,0,0,0.045));
+          color: var(--delab-text, #141416);
+        }
+        /* 评论条目的批次标签 */
+        .delab-cm-batchtag {
+          flex: none;
+          max-width: 96px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          padding: 0 5px;
+          border-radius: 4px;
+          background: var(--delab-sel, rgba(0,0,0,0.06));
+          color: var(--delab-text-secondary, #57575e);
+        }
         /* 计数徽标：与样式面板里的元素标签同款 */
         .delab-cm-count {
           display: inline-block;
@@ -99,6 +302,11 @@ export function CommentsView({
         }
         .delab-cm-copy:hover { opacity: 0.85; }
         .delab-cm-copy:disabled { opacity: 0.4; cursor: default; }
+        .delab-cm-copy[data-secondary='true'] {
+          background: transparent;
+          color: var(--delab-text-secondary, #57575e);
+          border: 1px solid var(--delab-border, rgba(0,0,0,0.12));
+        }
         /* 同步全部：次级按钮，和单条同步的云图标同款 */
         .delab-cm-sync-all {
           appearance: none;
@@ -320,6 +528,39 @@ export function CommentsView({
         }
       `}</style>
 
+      <div className="delab-cm-batchbar">
+        <span className="delab-cm-batchlabel">{t('batch.label')}</span>
+        <select
+          className="delab-cm-batchselect"
+          value={currentId}
+          title={currentBatchName}
+          onChange={event => switchBatch(event.target.value)}
+        >
+          {batches.map(batch => (
+            <option key={batch.id} value={batch.id}>{batch.name}</option>
+          ))}
+        </select>
+        <button type="button" className="delab-cm-batchbtn" onClick={() => void addBatch()}>
+          {t('batch.create')}
+        </button>
+        <button
+          type="button"
+          className="delab-cm-batchbtn"
+          title={t('batch.manage')}
+          aria-label={t('batch.manage')}
+          onMouseDown={event => event.stopPropagation()}
+          onClick={() => setMenuOpen(open => !open)}
+        >
+          ⋯
+        </button>
+        {menuOpen && (
+          <div className="delab-cm-batchmenu" onMouseDown={event => event.stopPropagation()}>
+            <button type="button" onClick={() => void renameCurrent()}>{t('batch.rename')}</button>
+            <button type="button" onClick={() => void removeCurrent()}>{t('batch.delete')}</button>
+          </div>
+        )}
+      </div>
+
       <div className="delab-cm-toolbar">
         <span className="delab-cm-count">{t('comments.count', { count: visible.length })}</span>
         <button
@@ -330,6 +571,9 @@ export function CommentsView({
         >
           <CloudUploadIcon size={10} />
           {syncingAll ? t('comments.syncingAll') : t('comments.syncAll')}
+        </button>
+        <button type="button" className="delab-cm-copy" data-secondary="true" onClick={copyTable} disabled={!visible.length}>
+          {copiedTable ? t('comments.copied') : t('comments.copyTable')}
         </button>
         <button type="button" className="delab-cm-copy" onClick={onCopyAll} disabled={!visible.length}>
           {t('comments.copyAll')}
@@ -404,6 +648,12 @@ export function CommentsView({
               {editingId !== thread.id && (
                 <div className="delab-cm-meta">
                 <span className="delab-cm-time">{formatTime(thread.createdAt)}</span>
+                {thread.batchName && (
+                  <>
+                    <span className="delab-cm-sep" aria-hidden>·</span>
+                    <span className="delab-cm-batchtag" title={thread.batchName}>{thread.batchName}</span>
+                  </>
+                )}
                 <span className="delab-cm-sep" aria-hidden>·</span>
                 <span className="delab-cm-page">{pagePath(thread.url)}</span>
                 {syncingIds.includes(thread.id) && !thread.reportedAt ? (

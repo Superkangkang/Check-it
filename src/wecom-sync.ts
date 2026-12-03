@@ -10,7 +10,7 @@ export const WECOM_WEBHOOK_PATH = '/cgi-bin/wedoc/smartsheet/webhook';
 export type WecomFieldKey =
   | 'commentId' | 'body' | 'url' | 'pageTitle' | 'site'
   | 'selector' | 'domPath' | 'elementText' | 'component'
-  | 'createdAt' | 'snapshot' | 'status';
+  | 'createdAt' | 'snapshot' | 'status' | 'batch';
 
 export interface WecomFieldDef {
   key: WecomFieldKey;
@@ -18,13 +18,18 @@ export interface WecomFieldDef {
   /** 智能表格里的字段类型，仅用于配置页提示 */
   type: string;
   required?: boolean;
+  /** 常用字段：配置页只展示这几项，其余折叠为可选 */
+  primary?: boolean;
   hint?: string;
 }
 
 export const WECOM_FIELD_DEFS: WecomFieldDef[] = [
-  { key: 'commentId', label: '评论ID', type: '文本', required: true, hint: '幂等辅助 / 人工排查' },
-  { key: 'body', label: '评论内容', type: '文本', required: true },
-  { key: 'url', label: '页面链接', type: '链接', required: true },
+  { key: 'body', label: '评论内容', type: '文本', required: true, primary: true },
+  { key: 'snapshot', label: '截图', type: '图片', primary: true, hint: '需开启「包含截图」' },
+  { key: 'status', label: '状态', type: '单选', primary: true, hint: '选项：待处理 / 处理中 / 已处理 / 已验收' },
+  { key: 'batch', label: '评论批次', type: '文本', primary: true, hint: '插件内切换批次后自动写入' },
+  { key: 'commentId', label: '评论ID', type: '文本', hint: '幂等辅助 / 人工排查' },
+  { key: 'url', label: '页面链接', type: '链接' },
   { key: 'pageTitle', label: '页面标题', type: '文本' },
   { key: 'site', label: '站点', type: '文本' },
   { key: 'selector', label: '元素选择器', type: '文本' },
@@ -32,8 +37,6 @@ export const WECOM_FIELD_DEFS: WecomFieldDef[] = [
   { key: 'elementText', label: '元素文案', type: '文本' },
   { key: 'component', label: '组件 / 源码', type: '文本' },
   { key: 'createdAt', label: '评论时间', type: '日期', hint: '毫秒时间戳' },
-  { key: 'snapshot', label: '截图', type: '图片', hint: '需开启「包含截图」' },
-  { key: 'status', label: '状态', type: '单选', hint: '固定写入「待处理」' },
 ];
 
 export const WECOM_FIELD_LABEL: Record<WecomFieldKey, string> = WECOM_FIELD_DEFS.reduce(
@@ -76,20 +79,12 @@ export type WecomSyncResult = WecomSyncSuccess | WecomSyncFailure;
  */
 export const WECOM_SHEET_PROMPT = [
   '请帮我创建一个用于「设计走查」的智能表格，表格名称叫「Inspect Lab 走查记录」，',
-  '并按下面的字段名和类型创建 12 个字段，字段名请完全照抄，不要加序号：',
+  '只需要下面 4 个字段，字段名请完全照抄，不要加序号，不要额外建列：',
   '',
-  '1. 评论ID（文本）：评论唯一标识，用于去重和排查',
-  '2. 评论内容（文本）：走查问题的具体描述',
-  '3. 页面链接（链接）：问题所在页面地址',
-  '4. 页面标题（文本）：问题页面的标题',
-  '5. 站点（文本）：页面所属站点',
-  '6. 元素选择器（文本）：问题元素的选择器',
-  '7. DOM 路径（文本）：问题元素在页面中的路径',
-  '8. 元素文案（文本）：元素上的文字',
-  '9. 组件 / 源码（文本）：对应的组件名与源码位置',
-  '10. 评论时间（日期）：评论创建时间，写入毫秒时间戳',
-  '11. 截图（图片）：问题区域截图',
-  '12. 状态（单选）：选项为「待处理」「处理中」「已完成」，默认「待处理」',
+  '1. 评论内容（多行文本）：走查问题的具体描述',
+  '2. 截图（图片）：问题区域截图',
+  '3. 状态（单选）：选项为「待处理」「处理中」「已处理」「已验收」，默认「待处理」',
+  '4. 评论批次（文本）：本轮走查的批次名称，例如「2026-12-03 首页改版」',
   '',
   '不要创建公式、自动编号、创建时间等外部无法写入的字段类型。',
 ].join('\n');
@@ -307,6 +302,8 @@ export function buildRecordValues(
   const statusFieldId = config.fields.status;
   if (statusFieldId) values[statusFieldId] = [{ text: '待处理' }];
 
+  putText('batch', thread.batchName, 120);
+
   return values;
 }
 
@@ -337,6 +334,7 @@ export function buildTestValues(config: WecomConfig, now = Date.now()): Record<s
   }
   const statusFieldId = config.fields.status;
   if (statusFieldId) values[statusFieldId] = [{ text: '待处理' }];
+  putText('batch', '测试批次');
 
   // 让「发送测试记录」也能验证图片字段
   const snapshotFieldId = config.fields.snapshot;
@@ -375,6 +373,7 @@ const FIELD_ALIASES: Record<WecomFieldKey, string[]> = {
   createdAt: ['时间', '创建时间', '评论时间', 'createdat'],
   snapshot: ['截图', '图片', '评论截图', 'snapshot'],
   status: ['状态', '处理状态', 'status'],
+  batch: ['批次', '走查批次', '评论批次', '轮次', 'batch'],
 };
 
 let titleIndex: Map<string, WecomFieldKey> | null = null;
@@ -491,7 +490,7 @@ export interface FieldMapParseResult {
 }
 
 /**
- * 解析用户粘贴的字段列表 / 示例数据，按字段名自动匹配 13 项映射。
+ * 解析用户粘贴的字段列表 / 示例数据，按字段名自动匹配映射。
  * 支持：企微 get_fields 返回的 {fields:[{field_id, field_title}]}、
  * 直接数组、{"评论内容":"fldxxx"} 映射、以及「字段名 + FIELD_ID」两列文本。
  */

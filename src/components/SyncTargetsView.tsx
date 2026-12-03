@@ -308,8 +308,10 @@ export function SyncTargetsView({
             <div className="dl-stl-rows">
               {state.targets.map(target => {
                 const provider = PROVIDERS[target.providerId];
-                const total = provider.fieldDefs.length;
-                const matched = provider.fieldDefs.filter(def => Boolean(target.fields[def.key])).length;
+                const primaryDefs = provider.fieldDefs.filter(def => def.primary);
+                const trackedDefs = primaryDefs.length ? primaryDefs : provider.fieldDefs;
+                const total = trackedDefs.length;
+                const matched = trackedDefs.filter(def => Boolean(target.fields[def.key])).length;
                 const isDefault = state.defaultId === target.id;
                 return (
                   <div className="dl-stl-row" key={target.id} data-disabled={!target.enabled}>

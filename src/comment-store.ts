@@ -15,6 +15,9 @@ export interface CommentThread {
   createdAt: number;
   /** 评论时的元素区域截图（JPEG dataURL），跨页面定位失效时用于辨认 */
   snapshot?: string;
+  /** 评论批次：每轮走查归入一个批次，同步时写入表格 */
+  batchId?: string;
+  batchName?: string;
 
   // --- v0.6 企微同步 ---
   /** 最近一次上报结果；pending 只存在内存，不落库 */
@@ -46,6 +49,93 @@ export function isVisibleThread(thread: CommentThread): boolean {
 
 
 const STORAGE_KEY = 'delab-comments';
+
+// --- 评论批次 ---
+
+export interface CommentBatch {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+export const BATCH_LIST_KEY = 'delab-batches';
+export const BATCH_CURRENT_KEY = 'delab-current-batch';
+
+const DEFAULT_BATCH_ID = 'default';
+
+function defaultBatch(): CommentBatch {
+  return { id: DEFAULT_BATCH_ID, name: t('batch.default'), createdAt: 0 };
+}
+
+export async function readBatchState(): Promise<{ batches: CommentBatch[]; currentId: string }> {
+  let batches: CommentBatch[] = [];
+  let currentId = DEFAULT_BATCH_ID;
+  try {
+    const result = await chrome.storage.local.get([BATCH_LIST_KEY, BATCH_CURRENT_KEY]);
+    const stored = result[BATCH_LIST_KEY];
+    if (Array.isArray(stored)) {
+      batches = stored.filter((item): item is CommentBatch =>
+        Boolean(item) && typeof item.id === 'string' && typeof item.name === 'string');
+    }
+    if (typeof result[BATCH_CURRENT_KEY] === 'string') currentId = result[BATCH_CURRENT_KEY];
+  } catch { /* ignore */ }
+
+  if (!batches.length) batches = [defaultBatch()];
+  if (!batches.some(batch => batch.id === currentId)) currentId = batches[0].id;
+  return { batches, currentId };
+}
+
+async function writeBatchState(batches: CommentBatch[], currentId: string): Promise<void> {
+  await chrome.storage.local.set({ [BATCH_LIST_KEY]: batches, [BATCH_CURRENT_KEY]: currentId });
+}
+
+/** 当前批次：新建评论时归属到这里 */
+export async function currentBatch(): Promise<CommentBatch> {
+  const { batches, currentId } = await readBatchState();
+  return batches.find(batch => batch.id === currentId) ?? batches[0];
+}
+
+export async function setCurrentBatch(id: string): Promise<void> {
+  const { batches } = await readBatchState();
+  if (!batches.some(batch => batch.id === id)) return;
+  await writeBatchState(batches, id);
+}
+
+/** 新建批次并切换为当前批次 */
+export async function createBatch(name: string): Promise<CommentBatch> {
+  const { batches } = await readBatchState();
+  const batch: CommentBatch = {
+    id: `b_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    name: name.trim() || t('batch.default'),
+    createdAt: Date.now(),
+  };
+  await writeBatchState([...batches, batch], batch.id);
+  return batch;
+}
+
+export async function renameBatch(id: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  const { batches, currentId } = await readBatchState();
+  await writeBatchState(
+    batches.map(batch => (batch.id === id ? { ...batch, name: trimmed } : batch)),
+    currentId
+  );
+}
+
+/** 删除批次；批次里还有评论时拒绝删除，避免评论失去归属 */
+export async function deleteBatch(id: string): Promise<boolean> {
+  const { batches, currentId } = await readBatchState();
+  if (batches.length <= 1) return false;
+  const page = pageKey();
+  const map = await readAll();
+  const hasComments = (map[page] || []).some(thread => (thread.batchId ?? DEFAULT_BATCH_ID) === id);
+  if (hasComments) return false;
+
+  const next = batches.filter(batch => batch.id !== id);
+  await writeBatchState(next, currentId === id ? next[0].id : currentId);
+  return true;
+}
 
 export function pageKey(): string {
   return location.origin;
@@ -132,6 +222,7 @@ export function toMarkdown(threads: CommentThread[], pageUrl: string): string {
     lines.push('');
     lines.push(`## ${index + 1}. ${title}${identity.text ? `「${identity.text}」` : ''}`);
     lines.push('');
+    if (thread.batchName) lines.push(`- ${t('markdown.batch', { name: thread.batchName })}`);
     lines.push(`- ${t('markdown.selector', { selector: identity.selector })}`);
     if (identity.path && identity.path !== identity.selector) {
       lines.push(`- ${t('markdown.domPath', { path: identity.path })}`);

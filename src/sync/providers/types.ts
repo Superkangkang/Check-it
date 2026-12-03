@@ -11,6 +11,8 @@ export interface SyncFieldDef {
   /** 智能表格里的字段类型，仅用于提示 */
   type: string;
   required?: boolean;
+  /** 常用字段：配置页只展示这几项，其余折叠为可选 */
+  primary?: boolean;
   hint?: string;
 }
 

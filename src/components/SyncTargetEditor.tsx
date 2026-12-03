@@ -62,8 +62,11 @@ export function SyncTargetEditor({
   const errors = useMemo(() => provider.validate(draft), [provider, draft, locale]);
   const nameError = draft.name.trim() ? undefined : t('editor.nameRequired');
   const errorCount = Object.keys(errors).length + (nameError ? 1 : 0);
-  const matchedCount = provider.fieldDefs.filter(def => Boolean(draft.fields[def.key])).length;
-  const mappingComplete = provider.fieldDefs.length > 0 && matchedCount === provider.fieldDefs.length;
+  // 只把常用字段计入匹配进度；其余字段折叠为可选，避免让人以为每个都要配
+  const primaryDefs = provider.fieldDefs.filter(def => def.primary);
+  const trackedDefs = primaryDefs.length ? primaryDefs : provider.fieldDefs;
+  const matchedCount = trackedDefs.filter(def => Boolean(draft.fields[def.key])).length;
+  const mappingComplete = trackedDefs.length > 0 && matchedCount === trackedDefs.length;
 
   const notify = (text: string) => {
     setToast(text);
@@ -74,6 +77,11 @@ export function SyncTargetEditor({
   const update = <K extends keyof SyncTarget>(key: K, value: SyncTarget[K]) => {
     setTestResult(null);
     setDraft(prev => ({ ...prev, [key]: value }));
+  };
+
+  const updateField = (key: string, value: string) => {
+    setTestResult(null);
+    setDraft(prev => ({ ...prev, fields: { ...prev.fields, [key]: value } }));
   };
 
   const copyPrompt = async () => {
@@ -105,7 +113,8 @@ export function SyncTargetEditor({
     setDraft(prev => ({ ...prev, fields: { ...prev.fields, ...result.matched } }));
     setImportResult(null);
 
-    const total = new Set([...Object.keys(draft.fields), ...keys]).size;
+    const merged = { ...draft.fields, ...result.matched };
+    const missing = trackedDefs.filter(def => !merged[def.key]).length;
     if (result.unmatchedTitles.length) {
       const separator = locale === 'zh-CN' ? '、' : ', ';
       const names = result.unmatchedTitles.slice(0, 6).join(separator);
@@ -114,12 +123,12 @@ export function SyncTargetEditor({
         tone: 'warn',
         text: t('editor.matchedUnrecognized', { count: keys.length, names, more }),
       });
-    } else if (total < provider.fieldDefs.length) {
+    } else if (missing) {
       setImportResult({
         tone: 'warn',
         text: t('editor.matchedMissing', {
           count: keys.length,
-          rest: provider.fieldDefs.length - total,
+          rest: missing,
         }),
       });
     } else {
@@ -416,12 +425,12 @@ export function SyncTargetEditor({
         <div className="dl-ste-field">
           <div className="dl-ste-field-head">
             <div className="dl-ste-label"><span className="dl-ste-req">*</span>{t('editor.mapping')}</div>
-            <div className="dl-ste-mapchip" tabIndex={0} aria-label={t('editor.matchedChip', { matched: matchedCount, total: provider.fieldDefs.length })}>
+            <div className="dl-ste-mapchip" tabIndex={0} aria-label={t('editor.matchedChip', { matched: matchedCount, total: trackedDefs.length })}>
               <span className="dl-ste-chip" data-tone={mappingComplete ? 'ok' : 'muted'}>
-                {matchedCount}/{provider.fieldDefs.length}
+                {matchedCount}/{trackedDefs.length}
               </span>
               <div className="dl-ste-map-pop">
-                {provider.fieldDefs.map(def => {
+                {trackedDefs.map(def => {
                   const fieldId = draft.fields[def.key];
                   const missing = !fieldId;
                   return (
@@ -444,6 +453,32 @@ export function SyncTargetEditor({
 
           <div className="dl-ste-hint">
             {t('editor.mappingPath')}
+          </div>
+
+          <div className="dl-ste-primary">
+            <div className="dl-ste-label">{t('editor.primaryFields')}</div>
+            {trackedDefs.map(def => {
+              const error = showErrors ? errors[`field:${def.key}`] : undefined;
+              return (
+                <div className="dl-ste-field" key={def.key}>
+                  <div className="dl-ste-label">
+                    {def.required && <span className="dl-ste-req">*</span>}
+                    {t(`field.${def.key}` as MessageKey)}
+                  </div>
+                  <input
+                    className="dl-ste-input"
+                    type="text"
+                    value={draft.fields[def.key] ?? ''}
+                    onChange={event => updateField(def.key, event.target.value)}
+                    placeholder={t('editor.fieldIdPlaceholder')}
+                    spellCheck={false}
+                    autoComplete="off"
+                    data-error={Boolean(error)}
+                  />
+                  {error && <div className="dl-ste-error">{error}</div>}
+                </div>
+              );
+            })}
           </div>
 
           <div className="dl-ste-textarea-wrap">

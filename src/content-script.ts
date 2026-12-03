@@ -19,6 +19,7 @@ import { DelabMode, ModeSwitcher } from './mode-switcher';
 import {
   CommentThread,
   createThread,
+  currentBatch,
   isVisibleThread,
   loadComments,
   pageKey,
@@ -568,6 +569,10 @@ class DelabApp {
 
     const thread = createThread(composing.identity, body);
     if (snapshot) thread.snapshot = snapshot;
+    // 归入当前走查批次，同步时写入表格
+    const batch = await currentBatch();
+    thread.batchId = batch.id;
+    thread.batchName = batch.name;
 
     this.comments = await saveThread(thread);
     this.composing = null;
